@@ -11,11 +11,11 @@ internal static class Matching
     /// </summary>
     public static Dictionary<IntPtr, string> MatchWindowsToEntries(IEnumerable<AppWindow> windows, IEnumerable<Entry> entries)
     {
-        List<Entry> candidates = entries.ToList();
+        var candidates = entries.ToList();
         var pairs = new List<(IntPtr Window, string Entry, double Score)>();
-        foreach (AppWindow window in windows)
+        foreach (var window in windows)
         {
-            foreach (Entry entry in candidates)
+            foreach (var entry in candidates)
             {
                 var score = Score(window, entry);
                 if (score > 0)

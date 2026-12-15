@@ -12,7 +12,7 @@ internal static class Ordering
     {
         var ids = entries.Select(e => e.Id).ToHashSet();
         var added = new List<AppWindow>();
-        foreach (AppWindow window in windows)
+        foreach (var window in windows)
         {
             if (map.TryGetValue(window.Handle, out var id) && ids.Contains(id))
                 continue;
@@ -30,8 +30,8 @@ internal static class Ordering
     public static void RefreshFingerprints(
         IEnumerable<AppWindow> windows, List<Entry> entries, Dictionary<IntPtr, string> map, DateTime now)
     {
-        Dictionary<string, Entry> byId = entries.ToDictionary(e => e.Id);
-        foreach (AppWindow window in windows)
+        var byId = entries.ToDictionary(e => e.Id);
+        foreach (var window in windows)
         {
             if (map.TryGetValue(window.Handle, out var id) && byId.TryGetValue(id, out var entry))
                 Refresh(entry, window, now);
@@ -45,9 +45,9 @@ internal static class Ordering
     public static List<Entry> ReorderOpenEntries(
         List<Entry> entries, IEnumerable<IntPtr> orderedWindows, IReadOnlyDictionary<IntPtr, string> map)
     {
-        List<string> openIds = orderedWindows.Select(h => map[h]).ToList();
+        var openIds = orderedWindows.Select(h => map[h]).ToList();
         var open = openIds.ToHashSet();
-        Dictionary<string, Entry> byId = entries.ToDictionary(e => e.Id);
+        var byId = entries.ToDictionary(e => e.Id);
         var next = 0;
         return entries.Select(e => open.Contains(e.Id) ? byId[openIds[next++]] : e).ToList();
     }
@@ -78,7 +78,7 @@ internal static class Ordering
         HashSet<string> provisional, DateTime now)
     {
         var before = settling.ToDictionary(w => w.Handle, w => map.GetValueOrDefault(w.Handle));
-        foreach (AppWindow window in settling)
+        foreach (var window in settling)
             map.Remove(window.Handle);
 
         // Provisional slots are left out: they carry the window's own current title and place, so they'd always win
@@ -88,12 +88,12 @@ internal static class Ordering
         foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free))
             map[handle] = id;
 
-        foreach (AppWindow window in settling)
+        foreach (var window in settling)
         {
             if (!map.ContainsKey(window.Handle) && before[window.Handle] is { } id && provisional.Contains(id))
                 map[window.Handle] = id;
         }
-        foreach (AppWindow window in EnsureEntries(settling.Where(w => !map.ContainsKey(w.Handle)), entries, map, now))
+        foreach (var window in EnsureEntries(settling.Where(w => !map.ContainsKey(w.Handle)), entries, map, now))
             provisional.Add(map[window.Handle]);
 
         var held = map.Values.ToHashSet();
@@ -114,7 +114,7 @@ internal static class Ordering
             return false;
         if (provisional.Contains(id))
             return true;
-        Entry? entry = entries.FirstOrDefault(e => e.Id == id);
+        var entry = entries.FirstOrDefault(e => e.Id == id);
         return entry is not null && Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
     }
 
@@ -127,11 +127,11 @@ internal static class Ordering
     {
         if (!map.TryGetValue(window.Handle, out var currentId))
             return false;
-        Entry? current = entries.FirstOrDefault(e => e.Id == currentId);
+        var current = entries.FirstOrDefault(e => e.Id == currentId);
         var own = current is null ? 0 : Matching.TitleStrength(window.Title, current);
 
         var taken = map.Values.ToHashSet();
-        (Entry? best, var strength) = entries
+        (var best, var strength) = entries
             .Where(e => !taken.Contains(e.Id) && string.Equals(e.ExePath, window.ExePath, StringComparison.OrdinalIgnoreCase))
             .Select(e => ((Entry?)e, Matching.TitleStrength(window.Title, e)))
             .OrderByDescending(p => p.Item2)

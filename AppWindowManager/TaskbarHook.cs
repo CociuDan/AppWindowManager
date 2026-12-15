@@ -160,7 +160,7 @@ internal sealed class TaskbarHook : IDisposable
             _replies.Take(reply);
             if (!PostMessage(_taskList, message, _replies.Handle, window))
                 return null;
-            DateTime until = DateTime.UtcNow + timeout;
+            var until = DateTime.UtcNow + timeout;
             while (DateTime.UtcNow < until)
             {
                 if (own)

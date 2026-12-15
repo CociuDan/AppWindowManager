@@ -8,7 +8,7 @@ public class TaskbarLayoutTests
     [Fact]
     public void PairsButtonsWithWindowsAndKnowsTheOrder()
     {
-        TaskbarLayout layout = Layout();
+        var layout = Layout();
 
         Assert.Equal([0, 1, 2, 3], Handles(layout.Buttons.Select(b => b.Window)));
         Assert.Equal([1, 2, 3], Handles(layout.WindowOrder!));
@@ -21,7 +21,7 @@ public class TaskbarLayoutTests
     [Fact]
     public void OnlyWindowsButtonsCanBePickedUp()
     {
-        TaskbarLayout layout = Layout();
+        var layout = Layout();
 
         Assert.Equal(new IntPtr(2), layout.WindowAt(new Point(150, 1020)));
         Assert.Equal(IntPtr.Zero, layout.WindowAt(new Point(30, 1020))); // the pinned app's
@@ -32,7 +32,7 @@ public class TaskbarLayoutTests
     public void DroppingBeforeAButtonsMiddlePutsItThere()
     {
         // C dragged to just left of B's middle (150).
-        DropTarget target = Layout().Drop(new IntPtr(3), new Point(140, 1020))!;
+        var target = Layout().Drop(new IntPtr(3), new Point(140, 1020))!;
 
         Assert.True(target.Changes);
         Assert.Equal([1, 3, 2], Handles(target.Order));
@@ -43,7 +43,7 @@ public class TaskbarLayoutTests
     [Fact]
     public void DroppingPastTheLastPutsItLast()
     {
-        DropTarget target = Layout().Drop(new IntPtr(1), new Point(500, 1020))!;
+        var target = Layout().Drop(new IntPtr(1), new Point(500, 1020))!;
 
         Assert.Equal([2, 3, 1], Handles(target.Order));
         Assert.Equal(239, target.Marker.Left); // on C's trailing edge
@@ -58,7 +58,7 @@ public class TaskbarLayoutTests
     [Fact]
     public void DroppingWhereItWasChangesNothing()
     {
-        DropTarget target = Layout().Drop(new IntPtr(2), new Point(155, 1020))!;
+        var target = Layout().Drop(new IntPtr(2), new Point(155, 1020))!;
 
         Assert.False(target.Changes);
         Assert.Equal([1, 2, 3], Handles(target.Order));
@@ -73,7 +73,7 @@ public class TaskbarLayoutTests
     [Fact]
     public void AButtonOnlyMovesAlongItsOwnTaskbar()
     {
-        TaskbarLayout layout = TaskbarLayout.Build([A, B, C],
+        var layout = TaskbarLayout.Build([A, B, C],
             [Button("a - Notepad", 0), Button("b - Code", 60), Button("c", 3000, bar: 1)]);
 
         // Dropped right of everything on the main taskbar: after B, not after C on the other one.
@@ -83,8 +83,8 @@ public class TaskbarLayoutTests
     [Fact]
     public void CombinedButtonsStillLetTheOthersBeDragged()
     {
-        AppWindow second = Window(4, Notepad, "d - Notepad");
-        TaskbarLayout layout = TaskbarLayout.Build([A, second, B],
+        var second = Window(4, Notepad, "d - Notepad");
+        var layout = TaskbarLayout.Build([A, second, B],
             [Button("Notepad - 2 running windows", 0), Button("b - Code", 60)]);
 
         Assert.Null(layout.WindowOrder); // the order can't be learned
@@ -97,9 +97,9 @@ public class TaskbarLayoutTests
     public void AVerticalTaskbarWorksTopToBottom()
     {
         TaskbarButton Vertical(string name, int top) => new(name, 0, new Rectangle(0, top, 48, 40), Horizontal: false);
-        TaskbarLayout layout = TaskbarLayout.Build([A, B], [Vertical("a - Notepad", 0), Vertical("b - Code", 40)]);
+        var layout = TaskbarLayout.Build([A, B], [Vertical("a - Notepad", 0), Vertical("b - Code", 40)]);
 
-        DropTarget target = layout.Drop(new IntPtr(2), new Point(20, 5))!;
+        var target = layout.Drop(new IntPtr(2), new Point(20, 5))!;
 
         Assert.Equal([2, 1], Handles(target.Order));
         Assert.Equal(new Rectangle(0, -1, 48, 3), target.Marker);

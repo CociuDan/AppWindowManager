@@ -28,7 +28,7 @@ public class MatchingTests
         var windows = new[] { Window(1, Code, "b.cs - Project"), Window(2, Code, "a.cs - Project") };
         var entries = new[] { Entry("a", Code, "a.cs - Project"), Entry("b", Code, "b.cs - Project") };
 
-        Dictionary<IntPtr, string> map = Matching.MatchWindowsToEntries(windows, entries);
+        var map = Matching.MatchWindowsToEntries(windows, entries);
 
         Assert.Equal("b", map[new IntPtr(1)]);
         Assert.Equal("a", map[new IntPtr(2)]);
@@ -53,7 +53,7 @@ public class MatchingTests
         var windows = new[] { Window(1, Explorer, "Documents", left: 1000), Window(2, Explorer, "Documents", left: 0) };
         var entries = new[] { Entry("left", Explorer, "Documents", left: 0), Entry("right", Explorer, "Documents", left: 1000) };
 
-        Dictionary<IntPtr, string> map = Matching.MatchWindowsToEntries(windows, entries);
+        var map = Matching.MatchWindowsToEntries(windows, entries);
 
         Assert.Equal("right", map[new IntPtr(1)]);
         Assert.Equal("left", map[new IntPtr(2)]);
@@ -74,7 +74,7 @@ public class MatchingTests
         var windows = new[] { Window(1, Notepad, "a"), Window(2, Notepad, "b") };
         var entries = new[] { Entry("only", Notepad, "a") };
 
-        Dictionary<IntPtr, string> map = Matching.MatchWindowsToEntries(windows, entries);
+        var map = Matching.MatchWindowsToEntries(windows, entries);
 
         Assert.Single(map);
         Assert.Equal("only", map[new IntPtr(1)]);

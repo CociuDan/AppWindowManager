@@ -84,13 +84,13 @@ internal static class NativeMethods
     /// <summary>The AppUserModelID the window set for itself, or null when it uses its process's (most windows).</summary>
     public static string? AppIdOf(IntPtr hwnd)
     {
-        Guid iid = typeof(IPropertyStore).GUID;
-        if (SHGetPropertyStoreForWindow(hwnd, ref iid, out IPropertyStore store) != 0 || store is null)
+        var iid = typeof(IPropertyStore).GUID;
+        if (SHGetPropertyStoreForWindow(hwnd, ref iid, out var store) != 0 || store is null)
             return null;
         try
         {
-            PROPERTYKEY key = PKEY_AppUserModel_ID;
-            store.GetValue(ref key, out PROPVARIANT value);
+            var key = PKEY_AppUserModel_ID;
+            store.GetValue(ref key, out var value);
             try
             {
                 return value.vt == VT_LPWSTR && value.value != IntPtr.Zero ? Marshal.PtrToStringUni(value.value) : null;
@@ -345,7 +345,7 @@ internal static class NativeMethods
 
     public static RECT RectOf(IntPtr hwnd)
     {
-        GetWindowRect(hwnd, out RECT rect);
+        GetWindowRect(hwnd, out var rect);
         return rect;
     }
 

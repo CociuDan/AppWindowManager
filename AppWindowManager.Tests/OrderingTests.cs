@@ -13,7 +13,7 @@ public class OrderingTests
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "a" };
         var windows = new[] { Window(1, Notepad, "a"), Window(2, Code, "new") };
 
-        List<AppWindow> added = Ordering.EnsureEntries(windows, entries, map, Now);
+        var added = Ordering.EnsureEntries(windows, entries, map, Now);
 
         Assert.Equal(new IntPtr(2), Assert.Single(added).Handle);
         Assert.Equal(2, entries.Count);
@@ -58,7 +58,7 @@ public class OrderingTests
         };
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "a", [new IntPtr(2)] = "b", [new IntPtr(3)] = "c" };
 
-        List<Entry> result = Ordering.ReorderOpenEntries(entries, [new IntPtr(3), new IntPtr(1), new IntPtr(2)], map);
+        var result = Ordering.ReorderOpenEntries(entries, [new IntPtr(3), new IntPtr(1), new IntPtr(2)], map);
 
         Assert.Equal(["c", "closed", "a", "b"], result.Select(e => e.Id));
     }
@@ -70,7 +70,7 @@ public class OrderingTests
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "a", [new IntPtr(2)] = "b" };
         var windows = new[] { Window(9, Code, "x"), Window(2, Notepad, "b"), Window(8, Code, "y"), Window(1, Notepad, "a") };
 
-        List<AppWindow> result = Ordering.InSavedOrder(windows, entries, map);
+        var result = Ordering.InSavedOrder(windows, entries, map);
 
         Assert.Equal([1, 2, 9, 8], result.Select(w => (int)w.Handle));
     }
@@ -108,8 +108,8 @@ public class RematchTests
         };
         var map = new Dictionary<IntPtr, string>();
         var provisional = new HashSet<string>();
-        AppWindow first = TestWindows.Window(1, Code, "Visual Studio Code");
-        AppWindow second = TestWindows.Window(2, Code, "Visual Studio Code");
+        var first = TestWindows.Window(1, Code, "Visual Studio Code");
+        var second = TestWindows.Window(2, Code, "Visual Studio Code");
 
         Assert.True(Ordering.Rematch([first, second], entries, map, provisional, Now));
         var firstGuess = map[first.Handle];
@@ -132,7 +132,7 @@ public class RematchTests
         var entries = new List<Entry> { TestWindows.Entry("alpha", Code, "Alpha - Visual Studio Code") };
         var map = new Dictionary<IntPtr, string> { [new IntPtr(9)] = "alpha" }; // held by another, settled window
         var provisional = new HashSet<string>();
-        AppWindow window = TestWindows.Window(1, Code, "Visual Studio Code");
+        var window = TestWindows.Window(1, Code, "Visual Studio Code");
 
         Ordering.Rematch([window], entries, map, provisional, Now);
 
@@ -176,7 +176,7 @@ public class LateMoveTests
     [Fact]
     public void TheStartScreenIsntConfirmedInTheSlotItTook()
     {
-        List<Entry> entries = WordSlots();
+        var entries = WordSlots();
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "report" };
 
         Assert.False(Ordering.IsConfirmed(TestWindows.Window(1, Word, "Word"), entries, map, new HashSet<string>()));
@@ -187,7 +187,7 @@ public class LateMoveTests
     [Fact]
     public void ADocumentOpenedFromTheStartScreenMovesToItsOwnSlot()
     {
-        List<Entry> entries = WordSlots();
+        var entries = WordSlots();
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "report" }; // the start screen took Report's slot
 
         Assert.True(Ordering.MoveToBetterSlot(TestWindows.Window(1, Word, "Budget.docx - Word"), entries, map));
@@ -199,7 +199,7 @@ public class LateMoveTests
     [Fact]
     public void ARecoveredDocumentFindsItsSlot()
     {
-        List<Entry> entries = WordSlots();
+        var entries = WordSlots();
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "report" };
 
         Assert.True(Ordering.MoveToBetterSlot(TestWindows.Window(1, Word, "Budget [AutoRecovered] - Word"), entries, map));
@@ -209,7 +209,7 @@ public class LateMoveTests
     [Fact]
     public void ItStaysWhenItsTitleFitsItsOwnSlotOrNothingClearly()
     {
-        List<Entry> entries = WordSlots();
+        var entries = WordSlots();
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "report" };
 
         Assert.False(Ordering.MoveToBetterSlot(TestWindows.Window(1, Word, "Report.docx - Word"), entries, map));
@@ -220,7 +220,7 @@ public class LateMoveTests
     [Fact]
     public void ItNeverTakesASlotAnotherWindowHolds()
     {
-        List<Entry> entries = WordSlots();
+        var entries = WordSlots();
         var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "report", [new IntPtr(2)] = "budget" };
 
         Assert.False(Ordering.MoveToBetterSlot(TestWindows.Window(1, Word, "Budget.docx - Word"), entries, map));

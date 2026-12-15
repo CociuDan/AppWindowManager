@@ -25,14 +25,14 @@ public class LiveDragProbe(ITestOutputHelper output)
 
         TaskbarLayout Read()
         {
-            IReadOnlyList<AppWindow> windows = AppWindows.Enumerate();
+            var windows = AppWindows.Enumerate();
             return TaskbarLayout.Build(windows, Taskbar.GetButtons(), w => NativeMethods.AppIdOf(w.Handle) ?? w.ExePath,
                 group => hook.Order(group[0], TimeSpan.FromSeconds(1)));
         }
 
-        TaskbarLayout layout = Read();
+        var layout = Read();
         string Show(IReadOnlyList<IntPtr> order) => string.Join(",", order.Select(h => h.ToString("X")));
-        ButtonGroup group = layout.Groups[0];
+        var group = layout.Groups[0];
         output.WriteLine($"{group.Button.Name}: {Show(group.Windows)}");
 
         var ui = new WindowsFormsSynchronizationContext();
@@ -56,7 +56,7 @@ public class LiveDragProbe(ITestOutputHelper output)
                 Pump(20);
             }
             Pump(1500);
-            Rectangle strip = Taskbar.OpenPreview() ?? throw new InvalidOperationException("no preview");
+            var strip = Taskbar.OpenPreview() ?? throw new InvalidOperationException("no preview");
             output.WriteLine("preview: " + strip);
             // Asked with another app's window, as the DLL must find the preview's windows whichever button it's of.
             var other = layout.SavedOrder.First(w => !group.Windows.Contains(w));
@@ -108,7 +108,7 @@ public class LiveDragProbe(ITestOutputHelper output)
 
     static void Pump(int milliseconds)
     {
-        DateTime until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
         while (DateTime.UtcNow < until)
         {
             Application.DoEvents();

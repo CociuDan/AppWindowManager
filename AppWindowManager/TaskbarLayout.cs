@@ -62,7 +62,7 @@ internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds)
     /// <summary>The strip with a little room around it, so letting go just past its edge still counts.</summary>
     private Rectangle Inflated()
     {
-        Rectangle r = Bounds;
+        var r = Bounds;
         r.Inflate(24, 24);
         return r;
     }
@@ -102,7 +102,7 @@ internal sealed class TaskbarLayout
         var index = new Dictionary<IntPtr, int>();
         for (var i = 0; i < order.Count; i++)
             index.TryAdd(order[i], i);
-        List<ButtonGroup> groups = Groups
+        var groups = Groups
             .Select(g => g.Windows.All(index.ContainsKey) ? g with { Windows = g.Windows.OrderBy(h => index[h]).ToList() } : g)
             .ToList();
         return new TaskbarLayout(Buttons, groups, order.ToList(), Problem, Detail);
@@ -139,7 +139,7 @@ internal sealed class TaskbarLayout
         Func<IReadOnlyList<IntPtr>, IReadOnlyList<IntPtr>?>? shownOrder = null)
     {
         groupOf ??= w => w.ExePath;
-        List<ButtonGroup> groups = FindGroups(windows, buttons, groupOf);
+        var groups = FindGroups(windows, buttons, groupOf);
         if (shownOrder is not null)
         {
             groups = groups.Select(g => shownOrder(g.Windows) is { } shown
@@ -150,8 +150,8 @@ internal sealed class TaskbarLayout
 
         // A combined button isn't any one window's, and its invisible entries aren't buttons.
 
-        List<TaskbarButton> visible = buttons.Where(b => !b.Hidden && !IsCombined(buttons, b)).ToList();
-        Dictionary<int, AppWindow> matched = Taskbar.MatchButtonIndexes(
+        var visible = buttons.Where(b => !b.Hidden && !IsCombined(buttons, b)).ToList();
+        var matched = Taskbar.MatchButtonIndexes(
             windows, visible.Select(b => b.Name).ToList(), out var problem, out var detail);
         var paired = visible
             .Select((button, index) => new LayoutButton(button, matched.TryGetValue(index, out var w) ? w.Handle : IntPtr.Zero))
@@ -169,7 +169,7 @@ internal sealed class TaskbarLayout
     /// </summary>
     public ThumbnailStrip? Strip(Rectangle bounds, ButtonGroup? hovered = null)
     {
-        ButtonGroup? group = hovered is null ? null
+        var group = hovered is null ? null
             : Groups.FirstOrDefault(g => g.Button.Name == hovered.Button.Name && g.Button.Bar == hovered.Button.Bar);
         group ??= Groups.OrderBy(g => Distance(g.Button, bounds)).FirstOrDefault();
         if (group is null || Distance(group.Button, bounds) > Math.Max(bounds.Width, bounds.Height))
@@ -188,21 +188,21 @@ internal sealed class TaskbarLayout
     /// </summary>
     public DropTarget? Drop(IntPtr dragged, Point point)
     {
-        LayoutButton? source = Buttons.FirstOrDefault(b => b.Window == dragged && b.IsWindow);
+        var source = Buttons.FirstOrDefault(b => b.Window == dragged && b.IsWindow);
         if (source is null)
             return null;
-        TaskbarButton from = source.Button;
+        var from = source.Button;
         var horizontal = from.Horizontal;
 
-        List<LayoutButton> bar = Buttons.Where(b => b.Button.Bar == from.Bar).ToList();
+        var bar = Buttons.Where(b => b.Button.Bar == from.Bar).ToList();
         if (!IsOnBar(bar, point, horizontal))
             return null;
 
         var along = horizontal ? point.X : point.Y;
-        List<LayoutButton> others = bar.Where(b => b.IsWindow && b.Window != dragged).ToList();
-        LayoutButton? before = others.FirstOrDefault(b => Middle(b.Button) > along);
+        var others = bar.Where(b => b.IsWindow && b.Window != dragged).ToList();
+        var before = others.FirstOrDefault(b => Middle(b.Button) > along);
 
-        List<IntPtr> original = WindowsInOrder();
+        var original = WindowsInOrder();
         var order = original.Where(h => h != dragged).ToList();
         Rectangle marker;
         if (before is not null)
@@ -212,7 +212,7 @@ internal sealed class TaskbarLayout
         }
         else if (others.Count > 0)
         {
-            LayoutButton last = others[^1];
+            var last = others[^1];
             order.Insert(order.IndexOf(last.Window) + 1, dragged);
             marker = Line(last.Button, leading: false);
         }
@@ -229,7 +229,7 @@ internal sealed class TaskbarLayout
     /// <summary>How many invisible entries with the button's name are right next to it, before or after.</summary>
     private static int HiddenRun(IReadOnlyList<TaskbarButton> buttons, int at)
     {
-        TaskbarButton button = buttons[at];
+        var button = buttons[at];
         var count = 0;
         for (var i = at - 1; i >= 0 && buttons[i].Hidden && buttons[i].Name == button.Name && buttons[i].Bar == button.Bar; i--)
             count++;
@@ -315,7 +315,7 @@ internal sealed class TaskbarLayout
     /// <summary>A line along the button's leading or trailing edge, centred on it.</summary>
     private static Rectangle Line(TaskbarButton button, bool leading)
     {
-        Rectangle b = button.Bounds;
+        var b = button.Bounds;
         var half = MarkerThickness / 2;
         return button.Horizontal
             ? new Rectangle((leading ? b.Left : b.Right) - half, b.Top, MarkerThickness, b.Height)

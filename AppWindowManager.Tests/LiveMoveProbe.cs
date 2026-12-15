@@ -20,17 +20,17 @@ public class LiveMoveProbe(ITestOutputHelper output)
             return;
         Directory.CreateDirectory(Dir);
 
-        IReadOnlyList<AppWindow> windows = AppWindows.Enumerate();
-        TaskbarLayout layout = TaskbarLayout.Build(windows, Taskbar.GetButtons(), w => NativeMethods.AppIdOf(w.Handle) ?? w.ExePath);
+        var windows = AppWindows.Enumerate();
+        var layout = TaskbarLayout.Build(windows, Taskbar.GetButtons(), w => NativeMethods.AppIdOf(w.Handle) ?? w.ExePath);
         using var hook = TaskbarHook.TryStart(out var problem) ?? throw new InvalidOperationException(problem);
         hook.Moved += text => output.WriteLine("moved: " + text.Replace("\n", " | "));
 
-        foreach (ButtonGroup g in layout.Groups)
+        foreach (var g in layout.Groups)
             output.WriteLine($"order of {g.Button.Name}: " + string.Join(",", hook.Order(g.Windows[0], TimeSpan.FromSeconds(5))?.Select(h => h.ToString("X")) ?? ["none"]));
-        List<IntPtr> before = hook.Order(layout.Groups[0].Windows[0], TimeSpan.FromSeconds(5))!.ToList();
+        var before = hook.Order(layout.Groups[0].Windows[0], TimeSpan.FromSeconds(5))!.ToList();
         output.WriteLine("before: " + string.Join(",", before.Select(h => h.ToString("X"))));
 
-        ButtonGroup group = layout.Groups[0];
+        var group = layout.Groups[0];
         GetCursorPos(out var old);
         try
         {
@@ -97,7 +97,7 @@ public class LiveMoveProbe(ITestOutputHelper output)
 
     static void Pump(int milliseconds)
     {
-        DateTime until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
         while (DateTime.UtcNow < until)
         {
             System.Windows.Forms.Application.DoEvents();
@@ -113,7 +113,7 @@ public class LiveMoveProbe(ITestOutputHelper output)
             var h = IntPtr.Zero;
             while ((h = FindWindowEx(IntPtr.Zero, h, cls, null)) != IntPtr.Zero)
             {
-                NativeMethods.RECT r = NativeMethods.RectOf(h);
+                var r = NativeMethods.RectOf(h);
                 parts.Add($"{cls} {h:X} visible={NativeMethods.IsWindowVisible(h)} {r.Left},{r.Top}-{r.Right},{r.Bottom}");
             }
         }

@@ -9,7 +9,7 @@ public class TaskbarTests
     {
         var windows = new[] { Window(1, Notepad, "a - Notepad"), Window(2, Code, "b - Code") };
 
-        IReadOnlyList<AppWindow>? order = Taskbar.MatchButtons(windows,
+        var order = Taskbar.MatchButtons(windows,
             ["Pinned app", "b - Code", "a - Notepad"], out var problem, out _);
 
         Assert.Null(problem);
@@ -21,7 +21,7 @@ public class TaskbarTests
     {
         var windows = new[] { Window(1, Notepad, "Notes"), Window(2, Notepad, "Notes - draft") };
 
-        IReadOnlyList<AppWindow>? order = Taskbar.MatchButtons(windows,
+        var order = Taskbar.MatchButtons(windows,
             ["Notes - draft - 2 running windows", "Notes"], out _, out _);
 
         Assert.Equal([2, 1], order!.Select(w => (int)w.Handle));
@@ -32,7 +32,7 @@ public class TaskbarTests
     {
         var windows = new[] { Window(1, Notepad, "a - Notepad"), Window(2, Notepad, "b - Notepad") };
 
-        IReadOnlyList<AppWindow>? order = Taskbar.MatchButtons(windows, ["Notepad - 2 running windows"], out var problem, out _);
+        var order = Taskbar.MatchButtons(windows, ["Notepad - 2 running windows"], out var problem, out _);
 
         Assert.Null(order);
         Assert.NotNull(problem);

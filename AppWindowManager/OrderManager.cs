@@ -63,12 +63,12 @@ internal sealed class OrderManager : IDisposable
     public void Start()
     {
         _state = _store.Load();
-        DateTime now = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
 
-        List<AppWindow> windows = ReadWindows();
+        var windows = ReadWindows();
         foreach (var (handle, id) in Matching.MatchWindowsToEntries(windows, _state.Entries))
             _map[handle] = id;
-        List<AppWindow> added = Ordering.EnsureEntries(windows, _state.Entries, _map, now);
+        var added = Ordering.EnsureEntries(windows, _state.Entries, _map, now);
         UpdateConfirmed(windows);
         Ordering.RefreshFingerprints(windows.Where(w => !_unconfirmed.Contains(w.Handle)), _state.Entries, _map, now);
         var dropped = Ordering.DropStale(_state.Entries, _map.Values, now - ForgetAfter);
@@ -93,9 +93,9 @@ internal sealed class OrderManager : IDisposable
         _busy = true;
         try
         {
-            List<AppWindow> windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle)).ToList();
-            List<IntPtr> desired = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
-            ReorderMethod method = _state.Settings.ReorderMethod;
+            var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle)).ToList();
+            var desired = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
+            var method = _state.Settings.ReorderMethod;
 
             var result = await Task.Run(() => Taskbar.Reorder(desired, method, () => ReadTaskbarOrder(desired)));
             Log.Info($"Applied the order ({reason}, {desired.Count} windows): {result}.");
@@ -132,7 +132,7 @@ internal sealed class OrderManager : IDisposable
     /// </summary>
     public void OnDropped(IReadOnlyList<IntPtr> order, bool applied)
     {
-        List<IntPtr> known = order.Where(_map.ContainsKey).ToList();
+        var known = order.Where(_map.ContainsKey).ToList();
         if (known.Count < 2)
             return;
         _state.Entries = Ordering.ReorderOpenEntries(_state.Entries, known, _map);
@@ -151,6 +151,37 @@ internal sealed class OrderManager : IDisposable
             Log.Info("Order set by dragging a button on the taskbar.");
             _ = ApplyAsync("dragged on the taskbar");
         }
+    }
+
+    /// <summary>Turns dragging buttons and thumbnails on or off, saved for next time.</summary>
+    public void SetDragToReorder(bool on)
+    {
+        _state.Settings.DragToReorder = on;
+        Save();
+        Log.Info($"Dragging buttons turned {(on ? "on" : "off")}.");
+    }
+
+    /// <summary>Changes how buttons are moved, and moves them that way to show it works.</summary>
+    public void SetReorderMethod(ReorderMethod method)
+    {
+        if (_state.Settings.ReorderMethod == method)
+            return;
+        _state.Settings.ReorderMethod = method;
+        Save();
+        _ = ApplyAsync($"moving buttons by {method}");
+    }
+
+    /// <summary>
+    /// Leaves an app's windows alone, or takes them back. Its slots stay while it's left alone, so taking it back puts
+    /// its windows where they were, as when they reopen.
+    /// </summary>
+    public void SetIgnored(string exePath, bool ignored)
+    {
+        if (!_state.Settings.SetIgnored(exePath, ignored))
+            return;
+        Save();
+        Log.Info($"{(ignored ? "Leaving alone" : "No longer leaving alone")}: {exePath}");
+        Sync();
     }
 
     private void OnWindowEvent(IntPtr hwnd, uint eventType)
@@ -196,11 +227,11 @@ internal sealed class OrderManager : IDisposable
             _rerunSync = true;
             return;
         }
-        DateTime now = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
 
         // Closed windows: their slots stay, free for the window when it comes back.
         var previous = _open.ToDictionary(w => w.Handle);
-        List<AppWindow> windows = ReadWindows();
+        var windows = ReadWindows();
         var openHandles = windows.Select(w => w.Handle).ToHashSet();
         foreach (var handle in _map.Keys.Where(h => !openHandles.Contains(h)).ToList())
         {
@@ -212,17 +243,17 @@ internal sealed class OrderManager : IDisposable
             _unconfirmed.Remove(handle);
         }
 
-        List<AppWindow> fresh = windows.Where(w => !_map.ContainsKey(w.Handle)).ToList();
-        foreach (AppWindow window in fresh)
+        var fresh = windows.Where(w => !_map.ContainsKey(w.Handle)).ToList();
+        foreach (var window in fresh)
             _openedAt[window.Handle] = now;
 
         var moved = false;
-        List<AppWindow> settling = windows.Where(w => _openedAt.ContainsKey(w.Handle)).ToList();
+        var settling = windows.Where(w => _openedAt.ContainsKey(w.Handle)).ToList();
         if (settling.Count > 0)
         {
             var before = settling.ToDictionary(w => w.Handle, w => _map.GetValueOrDefault(w.Handle));
             moved = Ordering.Rematch(settling, _state.Entries, _map, _provisional, now);
-            foreach (AppWindow window in settling)
+            foreach (var window in settling)
             {
                 var id = _map[window.Handle];
                 if (before[window.Handle] == id)
@@ -235,7 +266,7 @@ internal sealed class OrderManager : IDisposable
         // Settled windows whose title didn't fit their slot: one whose title now clearly fits a free slot of its app
         // takes that slot. That's how a document opened later from Word's start screen, or reopened from Word's
         // recovery pane, finds its place.
-        foreach (AppWindow window in windows.Where(w => _unconfirmed.Contains(w.Handle) && !IsSettling(w.Handle)))
+        foreach (var window in windows.Where(w => _unconfirmed.Contains(w.Handle) && !IsSettling(w.Handle)))
         {
             if (!Ordering.MoveToBetterSlot(window, _state.Entries, _map))
                 continue;
@@ -258,7 +289,7 @@ internal sealed class OrderManager : IDisposable
 
     private void UpdateConfirmed(IEnumerable<AppWindow> windows)
     {
-        foreach (AppWindow window in windows)
+        foreach (var window in windows)
         {
             if (Ordering.IsConfirmed(window, _state.Entries, _map, _provisional))
                 _unconfirmed.Remove(window.Handle);
@@ -273,7 +304,7 @@ internal sealed class OrderManager : IDisposable
     /// <summary>Windows open for longer than <see cref="SettleTime"/> keep their slots; their slots take their current titles.</summary>
     private void FinishSettling()
     {
-        List<IntPtr> settled = _openedAt.Keys.Where(h => !IsSettling(h)).ToList();
+        var settled = _openedAt.Keys.Where(h => !IsSettling(h)).ToList();
         if (settled.Count == 0)
             return;
         foreach (var handle in settled)
@@ -293,8 +324,7 @@ internal sealed class OrderManager : IDisposable
         return _open;
     }
 
-    private bool IsIgnored(string exePath) =>
-        _state.Settings.IgnoredApps.Contains(exePath, StringComparer.OrdinalIgnoreCase);
+    private bool IsIgnored(string exePath) => _state.Settings.IsIgnored(exePath);
 
     /// <summary>The taskbar's buttons as last read, with their windows. Read by the drag hook's thread.</summary>
     public TaskbarLayout Layout => _layout;
@@ -302,7 +332,7 @@ internal sealed class OrderManager : IDisposable
     /// <summary>The windows' handles in taskbar order, with their current titles; null when it can't be read.</summary>
     private static IReadOnlyList<IntPtr>? ReadTaskbarOrder(IEnumerable<IntPtr> handles)
     {
-        List<AppWindow> windows = handles.Select(AppWindows.TryDescribe).OfType<AppWindow>().ToList();
+        var windows = handles.Select(AppWindows.TryDescribe).OfType<AppWindow>().ToList();
         return Taskbar.TryGetOrder(windows, out _, out _)?.Select(w => w.Handle).ToList();
     }
 
@@ -330,7 +360,7 @@ internal sealed class OrderManager : IDisposable
             return;
         FinishSettling();
 
-        List<AppWindow> windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle)).ToList();
+        var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle)).ToList();
         _busy = true;
         TaskbarLayout layout;
         try
@@ -354,7 +384,7 @@ internal sealed class OrderManager : IDisposable
         {
             _lastProblem = null;
             var stillOpen = taskbar.All(_map.ContainsKey);
-            List<IntPtr> saved = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
+            var saved = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
             // A new order set while the taskbar was being read, such as by a drop, wins over what was read.
             if (stillOpen && _pendingApply is null && !taskbar.SequenceEqual(saved))
             {
@@ -389,7 +419,7 @@ internal sealed class OrderManager : IDisposable
             do
             {
                 _readLayoutAgain = false;
-                List<AppWindow> windows = _open.Where(w => _map.ContainsKey(w.Handle)).ToList();
+                var windows = _open.Where(w => _map.ContainsKey(w.Handle)).ToList();
                 await ReadLayoutAsync(windows);
             }
             while (_readLayoutAgain);
@@ -403,13 +433,13 @@ internal sealed class OrderManager : IDisposable
     private async Task<TaskbarLayout> ReadLayoutAsync(List<AppWindow> windows)
     {
         // In their saved order, which is the order of a combined button's thumbnails once the buttons are put in it.
-        List<AppWindow> inOrder = Ordering.InSavedOrder(windows, _state.Entries, _map).ToList();
+        var inOrder = Ordering.InSavedOrder(windows, _state.Entries, _map).ToList();
         var changes = _layoutChanges;
-        TaskbarLayout layout = await Task.Run(() =>
+        var layout = await Task.Run(() =>
         {
             try
             {
-                TaskbarHook? hook = Hook?.Invoke();
+                var hook = Hook?.Invoke();
                 return TaskbarLayout.Build(inOrder, Taskbar.GetButtons(), GroupOf,
                     hook is null ? null : group => hook.Order(group[0], TimeSpan.FromSeconds(1)));
             }

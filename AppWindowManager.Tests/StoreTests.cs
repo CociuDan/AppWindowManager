@@ -14,7 +14,7 @@ public sealed class StoreTests : IDisposable
     [Fact]
     public void AMissingFileGivesAnEmptyState()
     {
-        SavedState state = new Store(Path.Combine(_folder, "none.json")).Load();
+        var state = new Store(Path.Combine(_folder, "none.json")).Load();
 
         Assert.Empty(state.Entries);
         Assert.Equal(ReorderMethod.TaskbarList, state.Settings.ReorderMethod);
@@ -31,7 +31,7 @@ public sealed class StoreTests : IDisposable
         };
 
         store.Save(state);
-        SavedState loaded = store.Load();
+        var loaded = store.Load();
 
         Assert.Equal(["a", "b"], loaded.Entries.Select(e => e.Id));
         Assert.Equal(10, loaded.Entries[0].Left);

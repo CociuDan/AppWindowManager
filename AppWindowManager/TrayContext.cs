@@ -1,10 +1,13 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using AppWindowManager.Shared;
 
 namespace AppWindowManager;
 
 /// <summary>
-/// The notification-area icon, the app's only sight: a menu with Start with Windows, updates and Exit. Like 7+ Taskbar
-/// Tweaker, the order is set by dragging buttons on the taskbar itself. Owns the order manager and the updater's client.
+/// The notification-area icon, the app's only sight: a menu with the settings, updates, the log and Exit. Like 7+
+/// Taskbar Tweaker, the order is set by dragging buttons on the taskbar itself. Owns the order manager and the updater's
+/// client.
 /// </summary>
 internal sealed class TrayContext : ApplicationContext
 {
@@ -50,6 +53,18 @@ internal sealed class TrayContext : ApplicationContext
         var startWithWindows = new ToolStripMenuItem("Start with Windows") { Checked = Startup.IsEnabled, CheckOnClick = true };
         startWithWindows.CheckedChanged += (_, _) => SetStartWithWindows(startWithWindows.Checked);
 
+        // The settings, which once took editing order.json with the app closed.
+        var drag = new ToolStripMenuItem("Drag to reorder") { CheckOnClick = true };
+        drag.Click += (_, _) => SetDragToReorder(drag.Checked);
+        var leaveAlone = new ToolStripMenuItem("Leave apps alone");
+        leaveAlone.DropDownItems.Add(new ToolStripMenuItem("…")); // filled in as it opens; one item shows the arrow
+        leaveAlone.DropDownOpening += (_, _) => FillLeaveAlone(leaveAlone);
+        var reAdd = new ToolStripMenuItem("Taking buttons off and putting them back");
+        reAdd.Click += (_, _) => _manager.SetReorderMethod(ReorderMethod.TaskbarList);
+        var hideShow = new ToolStripMenuItem("Hiding and showing windows (flickers)");
+        hideShow.Click += (_, _) => _manager.SetReorderMethod(ReorderMethod.HideShow);
+        var moveBy = new ToolStripMenuItem("Move buttons by", null, reAdd, hideShow);
+
         var menu = new ContextMenuStrip();
 
         // Hidden until the updater has an update downloaded and ready.
@@ -66,6 +81,9 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add("Put the buttons back in order", null,
             (_, _) => Log.Start(() => _manager.ApplyAsync("asked from the menu"), "Putting the buttons back in order"));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(drag);
+        menu.Items.Add(leaveAlone);
+        menu.Items.Add(moveBy);
         menu.Items.Add(startWithWindows);
         menu.Items.Add(new ToolStripSeparator());
 
@@ -83,6 +101,7 @@ internal sealed class TrayContext : ApplicationContext
             menu.Items.Add(new ToolStripSeparator());
         }
 
+        menu.Items.Add("Open log", null, (_, _) => OpenLog());
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         // Clicking Check for updates leaves the menu open, so it shows how the check is going.
         menu.ItemClicked += (_, e) => _keepMenuOpen = e.ClickedItem == _checkItem;
@@ -95,6 +114,9 @@ internal sealed class TrayContext : ApplicationContext
         menu.Opening += (_, _) =>
         {
             startWithWindows.Checked = Startup.IsEnabled;
+            drag.Checked = _manager.Settings.DragToReorder;
+            reAdd.Checked = _manager.Settings.ReorderMethod == ReorderMethod.TaskbarList;
+            hideShow.Checked = _manager.Settings.ReorderMethod == ReorderMethod.HideShow;
             Log.Start(FollowWorkInProgressAsync, "Following the updater's work");
             if (automatic is not null)
                 Log.Start(() => ShowAutomaticAsync(automatic), "Asking the updater about automatic checks");
@@ -117,26 +139,21 @@ internal sealed class TrayContext : ApplicationContext
         _taskbarWatcher = new TaskbarWatcher(() =>
         {
             Log.Start(_manager.OnTaskbarRecreatedAsync, "Putting the buttons back after Explorer restarted");
-            StartHook();
+            if (_drag is not null)
+                StartHook();
         });
         _announceWait = ThreadPool.RegisterWaitForSingleObject(announceRequests,
             (_, _) => _ui.Post(_ => Announce(), null), null, Timeout.Infinite, executeOnlyOnce: false);
 
         Startup.Refresh();
         _manager.Start();
-        if (_manager.Settings.DragToReorder)
+        _hookCheck.Tick += (_, _) =>
         {
-            StartHook();
-            _hookCheck.Tick += (_, _) =>
-            {
-                if (_hook is not { IsAlive: true })
-                    StartHook();
-            };
-            _hookCheck.Start();
-            _manager.Hook = () => _hook is { IsAlive: true } hook ? hook : null;
-            _drag = new TaskbarDrag(() => _manager.Layout, _manager.RefreshLayout, _manager.OnDropped, _ui,
-                () => _hook is { IsAlive: true } hook ? hook : null);
-        }
+            if (_hook is not { IsAlive: true })
+                StartHook();
+        };
+        if (_manager.Settings.DragToReorder)
+            StartDragging();
         if (announce)
             Announce();
 
@@ -194,7 +211,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_checkItem is null || _checking)
             return;
-        UpdateStatus status = await _updater.StatusNowAsync();
+        var status = await _updater.StatusNowAsync();
         if (status.State != UpdateState.Preparing || _checking)
             return;
 
@@ -269,6 +286,80 @@ internal sealed class TrayContext : ApplicationContext
         _updateItem.Visible = _skipItem.Visible = _updateSeparator.Visible = false;
         if (!await _updater.DismissAsync(version))
             Log.Info($"The updater didn't confirm skipping version {version}.");
+    }
+
+    private void SetDragToReorder(bool on)
+    {
+        _manager.SetDragToReorder(on);
+        if (on)
+            StartDragging();
+        else
+            StopDragging();
+    }
+
+    /// <summary>
+    /// Sets the mouse hook that turns presses on the taskbar into drags, and the DLL in Explorer that moves thumbnails.
+    /// </summary>
+    private void StartDragging()
+    {
+        if (_drag is not null)
+            return;
+        StartHook();
+        _hookCheck.Start();
+        _manager.Hook = () => _hook is { IsAlive: true } hook ? hook : null;
+        _drag = new TaskbarDrag(() => _manager.Layout, _manager.RefreshLayout, _manager.OnDropped, _ui,
+            () => _hook is { IsAlive: true } hook ? hook : null);
+    }
+
+    /// <summary>Takes the mouse hook off and the DLL out of Explorer, so the taskbar is Windows' own again.</summary>
+    private void StopDragging()
+    {
+        _hookCheck.Stop();
+        _drag?.Dispose();
+        _drag = null;
+        _manager.Hook = null;
+        _hook?.Dispose();
+        _hook = null;
+        _hookProblem = null;
+    }
+
+    /// <summary>
+    /// Lists the apps with windows open, and any left alone that aren't, each ticked when it's left alone. Clicking one
+    /// changes it.
+    /// </summary>
+    private void FillLeaveAlone(ToolStripMenuItem menu)
+    {
+        var settings = _manager.Settings;
+        var apps = AppWindows.Enumerate().Select(w => w.ExePath)
+            .Concat(settings.IgnoredApps)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => (Path: path, Name: AppNames.Of(path)))
+            .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        menu.DropDownItems.Clear();
+        foreach (var (path, name) in apps)
+        {
+            var item = new ToolStripMenuItem(name) { Checked = settings.IsIgnored(path), ToolTipText = path };
+            item.Click += (_, _) => _manager.SetIgnored(path, !settings.IsIgnored(path));
+            menu.DropDownItems.Add(item);
+        }
+        if (apps.Count == 0)
+            menu.DropDownItems.Add(new ToolStripMenuItem("No apps have windows open") { Enabled = false });
+    }
+
+    /// <summary>Opens the log in the app Windows opens .log files with, or in Notepad when there's none.</summary>
+    private static void OpenLog()
+    {
+        Log.Info("Log opened from the menu.");
+        try
+        {
+            Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Win32Exception)
+        {
+            Process.Start("notepad.exe", $"\"{Log.FilePath}\"")?.Dispose();
+        }
     }
 
     private void ShowNotification(string title, string message, bool isUpdate = false)

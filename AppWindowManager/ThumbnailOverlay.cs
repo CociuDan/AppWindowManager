@@ -40,7 +40,7 @@ internal sealed class ThumbnailOverlay : Form
     {
         get
         {
-            CreateParams cp = base.CreateParams;
+            var cp = base.CreateParams;
             cp.ExStyle |= WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
             return cp;
         }
@@ -51,7 +51,7 @@ internal sealed class ThumbnailOverlay : Form
     /// <summary>Takes the picture of the thumbnails and lays it over them.</summary>
     public void Begin(ThumbnailDrag drag, Point grabbed)
     {
-        Rectangle bounds = drag.Strip.Bounds;
+        var bounds = drag.Strip.Bounds;
         _picture?.Dispose();
         _picture = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(_picture))
@@ -88,9 +88,9 @@ internal sealed class ThumbnailOverlay : Form
     {
         if (_drag is null || _picture is null)
             return;
-        Graphics g = e.Graphics;
-        Rectangle strip = _drag.Strip.Bounds;
-        IReadOnlyList<IntPtr> original = _drag.Strip.Group.Windows;
+        var g = e.Graphics;
+        var strip = _drag.Strip.Bounds;
+        var original = _drag.Strip.Group.Windows;
 
         // The preview's own background, from a corner of the picture, under everything.
         using (var background = new SolidBrush(_picture.GetPixel(1, 1)))
@@ -104,13 +104,13 @@ internal sealed class ThumbnailOverlay : Form
             var window = _drag.Live[slot];
             if (window == _drag.Dragged)
                 continue;
-            Rectangle from = Local(_drag.Strip.SlotBounds(IndexOf(original, window)), strip);
-            Rectangle to = Local(_drag.Strip.SlotBounds(slot), strip);
+            var from = Local(_drag.Strip.SlotBounds(IndexOf(original, window)), strip);
+            var to = Local(_drag.Strip.SlotBounds(slot), strip);
             g.DrawImage(_picture, to, from, GraphicsUnit.Pixel);
         }
 
         // The place the dragged one would take, outlined.
-        Rectangle place = Local(_drag.DraggedBounds, strip);
+        var place = Local(_drag.DraggedBounds, strip);
         place.Inflate(-6, -6);
         using (var pen = new Pen(Color.FromArgb(160, Accent), 2) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
         {
@@ -118,8 +118,8 @@ internal sealed class ThumbnailOverlay : Form
         }
 
         // The dragged one, following the pointer along the strip, a little see-through.
-        Rectangle source = Local(_drag.Strip.SlotBounds(IndexOf(original, _drag.Dragged)), strip);
-        Rectangle moving = source;
+        var source = Local(_drag.Strip.SlotBounds(IndexOf(original, _drag.Dragged)), strip);
+        var moving = source;
         var offset = _pointerAt - _grabbedAt;
         if (Horizontal)
             moving.X = Math.Clamp(moving.X + offset, 0, strip.Width - moving.Width);
@@ -129,7 +129,7 @@ internal sealed class ThumbnailOverlay : Form
         attributes.SetColorMatrix(new ColorMatrix { Matrix33 = 0.85f });
         g.DrawImage(_picture, moving, source.X, source.Y, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
         using var border = new Pen(Accent, 2);
-        Rectangle edge = moving;
+        var edge = moving;
         edge.Inflate(-2, -2);
         g.DrawRectangle(border, edge);
     }

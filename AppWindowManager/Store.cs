@@ -21,7 +21,7 @@ internal sealed class Entry
     public DateTime LastSeen { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>The few settings there are, changed by editing order.json while the app is closed.</summary>
+/// <summary>The few settings there are, changed in the tray menu.</summary>
 internal sealed class Settings
 {
     /// <summary>HideShow if the buttons don't move on this PC with the default.</summary>
@@ -32,6 +32,21 @@ internal sealed class Settings
 
     /// <summary>Exe paths of apps whose windows are left alone.</summary>
     public List<string> IgnoredApps { get; set; } = [];
+
+    /// <summary>Whether the app is left alone. Exe paths are compared ignoring case, as Windows does.</summary>
+    public bool IsIgnored(string exePath) => IgnoredApps.Contains(exePath, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Leaves the app alone, or stops leaving it alone. Returns whether that changed anything.</summary>
+    public bool SetIgnored(string exePath, bool ignored)
+    {
+        if (IsIgnored(exePath) == ignored)
+            return false;
+        if (ignored)
+            IgnoredApps.Add(exePath);
+        else
+            IgnoredApps.RemoveAll(path => string.Equals(path, exePath, StringComparison.OrdinalIgnoreCase));
+        return true;
+    }
 }
 
 internal sealed class SavedState
@@ -127,7 +142,7 @@ internal sealed class Store(string filePath)
                 problem = "empty or unfinished";
                 return null;
             }
-            SavedState? state = JsonSerializer.Deserialize<SavedState>(json, Options);
+            var state = JsonSerializer.Deserialize<SavedState>(json, Options);
             if (state is null)
             {
                 problem = "empty";

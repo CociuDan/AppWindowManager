@@ -47,17 +47,23 @@ document's name, leaving out the app's name, the file extension and Office's bra
 | `AppWindowManager.Shared/` | C# | What the app, the updater and the installer share: where things are installed, how the app talks to the updater, and the package. |
 | `AppWindowManager.Tests/` | C# (xUnit) | Unit tests. |
 
-- **No window, like 7+ Taskbar Tweaker:** the app has only its notification-area icon. The icon's menu has **Put the
-  buttons back in order**, **Start with Windows**, **Check for updates**, **Check for updates automatically**, the
-  version and **Exit**, and **Update to *version*** when one is ready (see [Updates](#updates)). Opened by hand, or
-  again while it runs, it says in a notification that it's running.
+- **No window, like 7+ Taskbar Tweaker:** the app has only its notification-area icon. Its menu has:
+  - **Put the buttons back in order**
+  - the settings: **Drag to reorder**, **Leave apps alone**, **Move buttons by** and **Start with Windows**, each
+    described below
+  - **Check for updates**, **Check for updates automatically** and the version, and **Update to *version*** when one
+    is ready (see [Updates](#updates))
+  - **Open log**, which opens the log in the app Windows opens `.log` files with, or Notepad
+  - **Exit**
+
+  Opened by hand, or again while it runs, it says in a notification that it's running.
 - **Dragging buttons, like 7+ Taskbar Tweaker:** press a window's button on the taskbar and drag it along the
   taskbar; a blue line shows where it will go and the button being dragged is shaded. Let go and it moves there, and
   the order is saved. Right-click while dragging, or let go off the taskbar, to cancel. A click without moving still
   brings the window up or minimises it, and dragging the button up off the taskbar still opens its jump list.
   Pinned apps' buttons can't be dragged this way, and windows go around them. Underneath, a low-level mouse hook on
   its own thread holds a press on a window's button back until it knows whether it's a click or a drag, and passes
-  clicks on. To turn dragging off, set `DragToReorder` to `false` in `order.json`, with the app closed.
+  clicks on. To turn dragging off, untick **Drag to reorder** in the menu: the hook and the DLL come off at once.
 - **Combined buttons: drag the thumbnails.** When the taskbar combines an app's windows into one button, hover over
   it and drag a thumbnail in the preview that opens: as in 7+ Taskbar Tweaker, the other thumbnails make way as it
   goes, and where it is when you let go is where it stays. Let go off the preview, or right-click, to cancel.
@@ -83,8 +89,8 @@ document's name, leaving out the app's name, the file extension and Office's bra
   many windows by the name at the end of their titles.
 - **Which windows:** the ones with a taskbar button: visible, top-level, not tool windows, not cloaked (suspended Store
   apps and windows on other virtual desktops are left out). Store apps are recognised by the app inside
-  ApplicationFrameHost. To leave an app alone, add its exe's full path to `IgnoredApps` in `order.json`, with the app
-  closed.
+  ApplicationFrameHost. To leave an app alone, tick it in **Leave apps alone**, which lists the apps with windows open
+  and any left alone that aren't. Its slots are kept, so unticking it puts its windows back where they were.
 - **Recognising a window:** each slot remembers the window's app (exe path), window class, title and position. A
   window that opens can only take a free slot of its own app; among those, the same title counts most, then a similar
   title (shared words), the class and the position. An app's window whose title changed still takes that app's free
@@ -97,8 +103,8 @@ document's name, leaving out the app's name, the file extension and Office's bra
   (`SetWinEventHook`). It waits 1.5 s for things to go quiet, so an app restoring several windows is handled once,
   then moves the buttons. A closed window keeps its slot until it opens again; slots not used for 60 days are dropped.
 - **Moving buttons:** removes the windows' buttons and adds them back in order (`ITaskbarList`), so no window moves
-  or flickers. If the buttons don't move at all on your setup, set `ReorderMethod` to `HideShow` in `order.json`,
-  with the app closed: it hides and re-shows each window instead, which flickers.
+  or flickers. If the buttons don't move at all on your setup, choose **Move buttons by**, **Hiding and showing windows
+  (flickers)**: it hides and re-shows each window instead, which flickers, and does it once straight away to show it.
   It also re-applies the order when Explorer restarts (`TaskbarCreated`).
 - **Taskbar grouping:** Windows keeps each app's buttons together, so an order that mixes apps (Notepad, Code,
   Notepad) can't be reached: an app's group goes where its first window is, its other windows follow inside the
@@ -184,7 +190,8 @@ copy, which Windows deletes when it next restarts.
 
 ## Troubleshooting
 
-- **Log:** `%LocalAppData%\AppWindowManager\app.log` (what opened, what was recognised, each reorder).
+- **Log:** **Open log** in the menu, or `%LocalAppData%\AppWindowManager\app.log` (what opened, what was recognised,
+  each reorder, and each setting changed).
 - **Updater log:** `C:\ProgramData\AppWindowManager\updater.log` (each check, download and update, timed to the
   millisecond).
 - **A window of an app running as administrator doesn't move:** Windows may not let a normal app touch it; ignore

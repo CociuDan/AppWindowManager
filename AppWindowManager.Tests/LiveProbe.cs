@@ -17,17 +17,17 @@ public class LiveProbe(ITestOutputHelper output)
         if (Environment.GetEnvironmentVariable("AWM_LIVE") != "1")
             return;
 
-        IReadOnlyList<AppWindow> windows = AppWindows.Enumerate();
-        TaskbarLayout layout = TaskbarLayout.Build(windows, Taskbar.GetButtons(), w => NativeMethods.AppIdOf(w.Handle) ?? w.ExePath);
+        var windows = AppWindows.Enumerate();
+        var layout = TaskbarLayout.Build(windows, Taskbar.GetButtons(), w => NativeMethods.AppIdOf(w.Handle) ?? w.ExePath);
         using var hook = TaskbarHook.TryStart(out var problem) ?? throw new InvalidOperationException(problem);
 
-        foreach (ButtonGroup group in layout.Groups)
+        foreach (var group in layout.Groups)
         {
             output.WriteLine($"=== {group.Button.Name}: {string.Join(",", group.Windows.Select(h => h.ToString("X")))}");
             output.WriteLine(hook.Describe(group.Windows[0], TimeSpan.FromSeconds(10)) ?? "(no answer)");
         }
 
-        ButtonGroup first = layout.Groups[0];
+        var first = layout.Groups[0];
         GetCursorPos(out var old);
         try
         {

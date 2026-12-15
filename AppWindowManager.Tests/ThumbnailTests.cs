@@ -18,7 +18,7 @@ public class ThumbnailTests
             .. Buttons,
         ];
 
-        TaskbarLayout layout = TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], buttons);
+        var layout = TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], buttons);
 
         Assert.Equal(["Notepad - 2 running windows", "Visual Studio Code - 3 running windows"], layout.Groups.Select(g => g.Button.Name));
         Assert.Equal([1, 2, 3], Handles(layout.Groups[1].Windows));
@@ -26,7 +26,7 @@ public class ThumbnailTests
     [Fact]
     public void ADroppedOrderIsTakenStraightAway()
     {
-        TaskbarLayout layout = Layout().WithOrder([new IntPtr(3), new IntPtr(4), new IntPtr(1), new IntPtr(6), new IntPtr(5), new IntPtr(2)]);
+        var layout = Layout().WithOrder([new IntPtr(3), new IntPtr(4), new IntPtr(1), new IntPtr(6), new IntPtr(5), new IntPtr(2)]);
 
         Assert.Equal([4, 5], Handles(layout.Groups[0].Windows));
         Assert.Equal([3, 1, 2], Handles(layout.Groups[1].Windows));
@@ -35,7 +35,7 @@ public class ThumbnailTests
     [Fact]
     public void ShownOrderReplacesTheSavedOne()
     {
-        TaskbarLayout layout = TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], Buttons, null,
+        var layout = TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], Buttons, null,
             group => group.Count == 3 ? [new IntPtr(2), new IntPtr(3), new IntPtr(1)] : null);
 
         Assert.Equal([4, 5], Handles(layout.Groups[0].Windows));
@@ -62,7 +62,7 @@ public class ThumbnailTests
     [Fact]
     public void ACombinedButtonGetsItsAppsWindowsInSavedOrder()
     {
-        TaskbarLayout layout = Layout();
+        var layout = Layout();
 
         Assert.Equal(2, layout.Groups.Count);
         Assert.Equal([4, 5], Handles(layout.Groups[0].Windows));
@@ -75,8 +75,8 @@ public class ThumbnailTests
     [Fact]
     public void TwoAppsWithAsManyWindowsAreToldApartByName()
     {
-        AppWindow pad3 = Window(7, Notepad, "c - Notepad");
-        TaskbarLayout layout = TaskbarLayout.Build([Code1, Pad1, Code2, Pad2, Code3, pad3],
+        var pad3 = Window(7, Notepad, "c - Notepad");
+        var layout = TaskbarLayout.Build([Code1, Pad1, Code2, Pad2, Code3, pad3],
         [
             Visible("Visual Studio Code - 3 running windows", 0), Hidden("Visual Studio Code - 3 running windows", 0),
             Hidden("Visual Studio Code - 3 running windows", 0), Hidden("Visual Studio Code - 3 running windows", 0),
@@ -91,7 +91,7 @@ public class ThumbnailTests
     [Fact]
     public void ThePreviewBelongsToTheButtonLastHovered()
     {
-        TaskbarLayout layout = Layout();
+        var layout = Layout();
         // Pushed in from the screen's edge, the preview's middle is nearer Code's button than Notepad's.
         var bounds = new Rectangle(0, 1251, 600, 149);
 
@@ -115,7 +115,7 @@ public class ThumbnailDragTests
     [Fact]
     public void TheThumbnailsMakeWayAsItGoes()
     {
-        ThumbnailDrag drag = Drag();
+        var drag = Drag();
 
         Assert.False(drag.MoveTo(new Point(500, 1300))); // still over its own place
         Assert.False(drag.Changed);
@@ -135,7 +135,7 @@ public class ThumbnailDragTests
     [Fact]
     public void OffThePreviewNothingMoves()
     {
-        ThumbnailDrag drag = Drag();
+        var drag = Drag();
         drag.MoveTo(new Point(1000, 1300));
 
         Assert.False(drag.MoveTo(new Point(1000, 800)));
@@ -146,7 +146,7 @@ public class ThumbnailDragTests
     [Fact]
     public void TheNewOrderKeepsTheGroupsPlacesAmongTheOtherWindows()
     {
-        ThumbnailDrag drag = Drag();
+        var drag = Drag();
         drag.MoveTo(new Point(100, 1300));
 
         Assert.Equal([3, 9, 1, 2, 8, 4, 5], Handles(drag.FullOrder(new[] { 1, 9, 2, 3, 8, 4, 5 }.Select(h => new IntPtr(h)).ToList())));

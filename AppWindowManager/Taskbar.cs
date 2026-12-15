@@ -103,7 +103,7 @@ internal static class Taskbar
     /// </summary>
     public static void HidePreview()
     {
-        IEnumerable<IntPtr> shown = NativeMethods.WindowsOfClass("TaskListThumbnailWnd")
+        var shown = NativeMethods.WindowsOfClass("TaskListThumbnailWnd")
             .Concat(NativeMethods.WindowsOfClass("TaskListOverlayWnd"))
             .Where(NativeMethods.IsWindowVisible)
             .ToList();
@@ -118,7 +118,7 @@ internal static class Taskbar
         {
             if (!NativeMethods.IsWindowVisible(h))
                 continue;
-            NativeMethods.RECT r = NativeMethods.RectOf(h);
+            var r = NativeMethods.RectOf(h);
             return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
         }
         return null;
@@ -159,17 +159,17 @@ internal static class Taskbar
     public static string Reorder(
         IReadOnlyList<IntPtr> desired, ReorderMethod method, Func<IReadOnlyList<IntPtr>?> currentOrder)
     {
-        List<IntPtr> handles = desired.Where(NativeMethods.IsWindow).ToList();
+        var handles = desired.Where(NativeMethods.IsWindow).ToList();
         if (handles.Count < 2)
             return "nothing to do";
 
-        IReadOnlyList<IntPtr>? before = currentOrder();
+        var before = currentOrder();
         if (before is not null && InOrder(before, handles))
             return "already in order";
 
         // The buttons already in their places at the start stay; only the rest are re-added, so after a drag only the
         // buttons from the drop point on blink, not the whole taskbar.
-        List<IntPtr> moving = before is null ? handles : handles.Skip(KeptPrefix(before, handles)).ToList();
+        var moving = before is null ? handles : handles.Skip(KeptPrefix(before, handles)).ToList();
 
         if (method == ReorderMethod.HideShow)
         {
@@ -180,7 +180,7 @@ internal static class Taskbar
         RunOnStaThread(() => ReaddWithTaskbarList(moving));
         Thread.Sleep(400);
 
-        IReadOnlyList<IntPtr>? after = currentOrder();
+        var after = currentOrder();
         if (after is null)
             return $"taskbar list ({moving.Count} of {handles.Count}; order not readable, so not verified)";
         if (InOrder(after, handles))
@@ -240,7 +240,7 @@ internal static class Taskbar
     internal static IReadOnlyList<AppWindow>? MatchButtons(
         IReadOnlyList<AppWindow> windows, IReadOnlyList<string> buttonNames, out string? problem, out string? detail)
     {
-        Dictionary<int, AppWindow> matched = MatchButtonIndexes(windows, buttonNames, out problem, out detail);
+        var matched = MatchButtonIndexes(windows, buttonNames, out problem, out detail);
         return problem is null ? matched.OrderBy(p => p.Key).Select(p => p.Value).ToList() : null;
     }
 
@@ -259,7 +259,7 @@ internal static class Taskbar
         var leftover = new List<AppWindow>();
 
         // Exact names first, so a loose match can't take a button that belongs to another window.
-        foreach (AppWindow window in windows)
+        foreach (var window in windows)
         {
             var index = FindSingle(buttonNames, used, name => name == window.Title);
             if (index >= 0)
@@ -272,7 +272,7 @@ internal static class Taskbar
         }
 
         // A button's name can carry more than the title, such as " - 2 running windows" or a badge.
-        foreach (AppWindow window in leftover)
+        foreach (var window in leftover)
         {
             var index = FindSingle(buttonNames, used, name => name.Contains(window.Title, StringComparison.Ordinal));
             if (index < 0)
@@ -295,7 +295,7 @@ internal static class Taskbar
     internal static int KeptPrefix(IReadOnlyList<IntPtr> current, IReadOnlyList<IntPtr> desired)
     {
         var wanted = new HashSet<IntPtr>(desired);
-        List<IntPtr> present = current.Where(wanted.Contains).ToList();
+        var present = current.Where(wanted.Contains).ToList();
         var kept = 0;
         while (kept < present.Count && kept < desired.Count && present[kept] == desired[kept])
             kept++;
@@ -372,11 +372,11 @@ internal static class Taskbar
             if (taskList == IntPtr.Zero)
                 continue;
 
-            NativeMethods.RECT trayRect = NativeMethods.RectOf(trays[bar]);
+            var trayRect = NativeMethods.RectOf(trays[bar]);
             var horizontal = trayRect.Right - trayRect.Left >= trayRect.Bottom - trayRect.Top;
 
             // The task list's buttons are only exposed through MSAA (the managed UI Automation client sees none).
-            Guid iid = NativeMethods.IID_IAccessible;
+            var iid = NativeMethods.IID_IAccessible;
             var hr = NativeMethods.AccessibleObjectFromWindow(taskList, NativeMethods.OBJID_CLIENT, ref iid, out var accessible);
             if (hr != 0)
                 Marshal.ThrowExceptionForHR(hr);
@@ -391,7 +391,7 @@ internal static class Taskbar
             for (var i = 0; i < obtained; i++)
             {
                 // A child is either its own accessible object or a simple element of the list, by id.
-                IAccessible owner = children[i] as IAccessible ?? list;
+                var owner = children[i] as IAccessible ?? list;
                 var childId = children[i] is IAccessible ? 0 : children[i];
                 if (!visit(owner, childId, bar, horizontal))
                     return;

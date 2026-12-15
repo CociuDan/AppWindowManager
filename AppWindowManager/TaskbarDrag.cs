@@ -107,7 +107,7 @@ internal sealed class TaskbarDrag : IDisposable
                     owned = h;
                     break;
                 }
-                NativeMethods.RECT o = NativeMethods.RectOf(h);
+                var o = NativeMethods.RectOf(h);
                 if (under == IntPtr.Zero && Rectangle.FromLTRB(o.Left, o.Top, o.Right, o.Bottom).Contains(point))
                     under = h;
             }
@@ -118,7 +118,7 @@ internal sealed class TaskbarDrag : IDisposable
         else if (className != "TaskListOverlayWnd")
             return null;
 
-        NativeMethods.RECT r = NativeMethods.RectOf(hwnd);
+        var r = NativeMethods.RectOf(hwnd);
         var bounds = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
         return bounds.Contains(point) ? bounds : null;
     }
@@ -167,7 +167,7 @@ internal sealed class TaskbarDrag : IDisposable
             return null;
 
         // The button only names the preview, for the picture of it shown should the DLL fail to move a thumbnail.
-        TaskbarButton button = layout.Groups.FirstOrDefault(g => g.Windows.Intersect(shown).Any())?.Button
+        var button = layout.Groups.FirstOrDefault(g => g.Windows.Intersect(shown).Any())?.Button
             ?? _hovered?.Button
             ?? new TaskbarButton(string.Empty, 0, Rectangle.Empty, bounds.Width >= bounds.Height);
         return new ThumbnailStrip(new ButtonGroup(button, shown), bounds);
@@ -206,11 +206,11 @@ internal sealed class TaskbarDrag : IDisposable
         {
             case NativeMethods.WM_LBUTTONDOWN:
             {
-                TaskbarLayout layout = _layout();
+                var layout = _layout();
                 // A thumbnail in the preview of a combined button.
                 if (ThumbnailsAt(point) is { } previewBounds)
                 {
-                    ThumbnailStrip? strip = ShownStrip(layout, previewBounds) ?? layout.Strip(previewBounds, _hovered);
+                    var strip = ShownStrip(layout, previewBounds) ?? layout.Strip(previewBounds, _hovered);
                     var thumbnail = strip?.WindowAt(point) ?? IntPtr.Zero;
                     if (thumbnail == IntPtr.Zero)
                         return false;
@@ -238,7 +238,7 @@ internal sealed class TaskbarDrag : IDisposable
                 if (_window == IntPtr.Zero)
                 {
                     // Which combined button a preview that opens belongs to.
-                    TaskbarLayout layout = _layout();
+                    var layout = _layout();
                     if (layout.GroupAt(point) is { } group)
                         _hovered = group;
                     else if (layout.Buttons.Any(b => b.Button.Bounds.Contains(point)))
@@ -249,7 +249,7 @@ internal sealed class TaskbarDrag : IDisposable
                 {
                     var along = Math.Abs(_horizontal ? point.X - _origin.X : point.Y - _origin.Y);
                     var across = Math.Abs(_horizontal ? point.Y - _origin.Y : point.X - _origin.X);
-                    Size slop = SystemInformation.DragSize;
+                    var slop = SystemInformation.DragSize;
                     if (along < slop.Width && across < slop.Height)
                         return false;
                     if (_thumbnail is null && across > along)
@@ -269,8 +269,8 @@ internal sealed class TaskbarDrag : IDisposable
                             _live.Dragging(true);
                         else
                         {
-                            ThumbnailDrag started = _thumbnail;
-                            Point grabbed = _origin;
+                            var started = _thumbnail;
+                            var grabbed = _origin;
                             _own!.Post(_ =>
                             {
                                 if (_thumbnail == started)
@@ -288,8 +288,8 @@ internal sealed class TaskbarDrag : IDisposable
                     return false;
                 var dragged = _window;
                 var wasDragging = _dragging;
-                ThumbnailDrag? thumbnail = _thumbnail;
-                TaskbarHook? live = _live;
+                var thumbnail = _thumbnail;
+                var live = _live;
                 var offPreview = thumbnail is not null && thumbnail.Strip.SlotAt(point) is null;
                 if (live is not null && offPreview)
                     CancelLive();
@@ -299,7 +299,7 @@ internal sealed class TaskbarDrag : IDisposable
                     Inject(NativeMethods.MOUSEEVENTF_LEFTDOWN, NativeMethods.MOUSEEVENTF_LEFTUP); // a plain click
                     return true;
                 }
-                TaskbarLayout layout = _layout();
+                var layout = _layout();
                 if (thumbnail is not null && live is not null)
                 {
                     // The thumbnails are where they go already; the order is saved. Should a move have failed, every
@@ -308,12 +308,12 @@ internal sealed class TaskbarDrag : IDisposable
                     {
                         if (_liveFailed)
                         {
-                            ThumbnailStrip strip = thumbnail.Strip;
+                            var strip = thumbnail.Strip;
                             var length = Math.Max(strip.Bounds.Width, strip.Bounds.Height);
                             _mover.Readd(thumbnail.Live.ToList(),
                                 new Preview(strip.Group.Button.Name, strip.Group.Windows.Count, length / (double)strip.Group.Windows.Count));
                         }
-                        List<IntPtr> order = thumbnail.FullOrder(layout.SavedOrder);
+                        var order = thumbnail.FullOrder(layout.SavedOrder);
                         _ui.Post(_ => _dropped(order, true), null);
                     }
                     return true;
@@ -324,18 +324,18 @@ internal sealed class TaskbarDrag : IDisposable
                     // which closes when they change, is opened again. Off the preview: nothing changes.
                     if (!offPreview && thumbnail.Changed)
                     {
-                        ThumbnailStrip strip = thumbnail.Strip;
+                        var strip = thumbnail.Strip;
                         var length = Math.Max(strip.Bounds.Width, strip.Bounds.Height);
                         _mover.Readd(thumbnail.ToReadd(),
                             new Preview(strip.Group.Button.Name, strip.Group.Windows.Count, length / (double)strip.Group.Windows.Count));
-                        List<IntPtr> order = thumbnail.FullOrder(layout.SavedOrder);
+                        var order = thumbnail.FullOrder(layout.SavedOrder);
                         _ui.Post(_ => _dropped(order, true), null);
                     }
                     return true;
                 }
                 if (layout.Drop(dragged, point) is { Changes: true } target)
                 {
-                    IReadOnlyList<IntPtr> order = target.Order;
+                    var order = target.Order;
                     _ui.Post(_ => _dropped(order, false), null);
                 }
                 return true;
@@ -360,7 +360,7 @@ internal sealed class TaskbarDrag : IDisposable
 
     private void ShowMarkers(Point point)
     {
-        TaskbarLayout layout = _layout();
+        var layout = _layout();
         if (_thumbnail is not null && _live is not null)
         {
             // The thumbnails make way: the DLL moves the dragged one in Explorer's lists, to before the one now after it.
@@ -411,7 +411,7 @@ internal sealed class TaskbarDrag : IDisposable
     /// <summary>Sends mouse buttons as if pressed, after the hook has answered, at the pointer's current place.</summary>
     private void Inject(params uint[] buttons) => _own!.Post(_ =>
     {
-        NativeMethods.INPUT[] inputs = buttons
+        var inputs = buttons
             .Select(b => new NativeMethods.INPUT { type = NativeMethods.INPUT_MOUSE, mouse = { flags = b } })
             .ToArray();
         NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.INPUT>());
@@ -441,7 +441,7 @@ internal sealed class TaskbarDrag : IDisposable
         {
             _thread = new Thread(() =>
             {
-                foreach ((List<IntPtr> handles, Preview? reopen) in _work.GetConsumingEnumerable())
+                foreach ((var handles, var reopen) in _work.GetConsumingEnumerable())
                 {
                     try
                     {
@@ -502,7 +502,7 @@ internal sealed class TaskbarDrag : IDisposable
         {
             get
             {
-                CreateParams cp = base.CreateParams;
+                var cp = base.CreateParams;
                 cp.ExStyle |= WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE;
                 return cp;
             }
