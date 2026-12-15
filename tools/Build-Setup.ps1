@@ -1,6 +1,8 @@
-# Builds AppWindowManager-Setup.exe the way the Build workflow does, into the release folder: the app, published
-# self-contained and zipped, carried inside the installer. Pass -Version to stamp one; local builds are 1.0.0.
-param([string] $Version = '1.0.0')
+# Builds AppWindowManager-Setup.exe the way the Build workflow does, into the release folder: the app and the updater
+# service, published self-contained and zipped, carried inside the installer. Pass -Version to stamp one; local builds
+# are 1.0.0. The updater can only download releases from the private repository with a token: pass -UpdateToken, or
+# without one it installs fine but can't update.
+param([string] $Version = '1.0.0', [string] $UpdateToken = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Push-Location $root
@@ -20,7 +22,11 @@ try {
         -p:Version=$Version -p:PublishReadyToRun=true
     if ($LASTEXITCODE) { throw 'Publishing the app failed.' }
     if (-not (Test-Path package/app/AppWindowManager.Taskbar.dll)) { throw 'The taskbar DLL is missing from the package.' }
-    Compress-Archive -Path package/app -DestinationPath package/AppWindowManager.zip
+    dotnet publish AppWindowManager.Updater --configuration Release --output package/updater `
+        -p:Version=$Version -p:PublishReadyToRun=true -p:UpdateToken=$UpdateToken
+    if ($LASTEXITCODE) { throw 'Publishing the updater failed.' }
+    if (-not $UpdateToken) { Write-Warning 'No -UpdateToken: this installer works, but its updater cannot download updates.' }
+    Compress-Archive -Path package/app, package/updater -DestinationPath package/AppWindowManager.zip
 
     dotnet publish AppWindowManager.Installer --configuration Release --output installer `
         -p:Version=$Version -p:AppPackage="$root/package/AppWindowManager.zip"

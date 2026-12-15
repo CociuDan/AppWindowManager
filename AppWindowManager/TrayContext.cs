@@ -1,8 +1,10 @@
+using AppWindowManager.Shared;
+
 namespace AppWindowManager;
 
 /// <summary>
-/// The notification-area icon, the app's only sight: a menu with Start with Windows and Exit. Like 7+ Taskbar
-/// Tweaker, the order is set by dragging buttons on the taskbar itself. Owns the order manager.
+/// The notification-area icon, the app's only sight: a menu with Start with Windows, updates and Exit. Like 7+ Taskbar
+/// Tweaker, the order is set by dragging buttons on the taskbar itself. Owns the order manager and the updater's client.
 /// </summary>
 internal sealed class TrayContext : ApplicationContext
 {
@@ -20,6 +22,15 @@ internal sealed class TrayContext : ApplicationContext
     private readonly RegisteredWaitHandle _announceWait;
     private readonly SynchronizationContext _ui;
 
+    private readonly AppUpdater _updater = new();
+    private readonly ToolStripMenuItem _updateItem;
+    private readonly ToolStripMenuItem _skipItem;
+    private readonly ToolStripSeparator _updateSeparator;
+    private readonly Font _updateFont;
+    private string? _readyVersion;
+    private bool _balloonIsUpdate; // whether clicking the notification showing installs the update
+    private bool _installing;
+
     /// <param name="announce">Whether to say it's running, as when opened by hand rather than with Windows.</param>
     /// <param name="announceRequests">Set when it's opened again while running.</param>
     public TrayContext(bool announce, EventWaitHandle announceRequests)
@@ -30,12 +41,42 @@ internal sealed class TrayContext : ApplicationContext
         startWithWindows.CheckedChanged += (_, _) => SetStartWithWindows(startWithWindows.Checked);
 
         var menu = new ContextMenuStrip();
+
+        // Hidden until the updater has an update downloaded and ready.
+        _updateFont = new Font(menu.Font, FontStyle.Bold);
+        _updateItem = new ToolStripMenuItem { Font = _updateFont, Visible = false };
+        _updateItem.Click += (_, _) => InstallUpdate();
+        _skipItem = new ToolStripMenuItem("Skip this version") { Visible = false };
+        _skipItem.Click += (_, _) => DismissUpdate();
+        _updateSeparator = new ToolStripSeparator { Visible = false };
+        menu.Items.Add(_updateItem);
+        menu.Items.Add(_skipItem);
+        menu.Items.Add(_updateSeparator);
+
         menu.Items.Add("Put the buttons back in order", null, async (_, _) => await _manager.ApplyAsync("asked from the menu"));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startWithWindows);
         menu.Items.Add(new ToolStripSeparator());
+
+        // Only the installed app has the updater to ask.
+        ToolStripMenuItem? automatic = null;
+        if (_updater.CurrentVersion is { } version)
+        {
+            menu.Items.Add("Check for updates", null, (_, _) => CheckForUpdates());
+            automatic = new ToolStripMenuItem("Check for updates automatically") { CheckOnClick = true };
+            automatic.Click += async (_, _) => await SetAutomaticAsync(automatic);
+            menu.Items.Add(automatic);
+            menu.Items.Add(new ToolStripMenuItem($"Version {version}") { Enabled = false });
+            menu.Items.Add(new ToolStripSeparator());
+        }
+
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
-        menu.Opening += (_, _) => startWithWindows.Checked = Startup.IsEnabled;
+        menu.Opening += async (_, _) =>
+        {
+            startWithWindows.Checked = Startup.IsEnabled;
+            // It's for everyone on the PC, so another person may have changed it.
+            if (automatic is not null && await _updater.IsAutomaticAsync() is { } on) automatic.Checked = on;
+        };
 
         _tray = new NotifyIcon
         {
@@ -44,6 +85,8 @@ internal sealed class TrayContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
+        _tray.BalloonTipClicked += (_, _) => { if (_balloonIsUpdate) InstallUpdate(); };
+        _tray.BalloonTipClosed += (_, _) => _balloonIsUpdate = false;
 
         _taskbarWatcher = new TaskbarWatcher(() =>
         {
@@ -65,6 +108,86 @@ internal sealed class TrayContext : ApplicationContext
                 () => _hook is { IsAlive: true } hook ? hook : null);
         }
         if (announce) Announce();
+
+        // A downloaded update only installs when it's chosen, never by itself.
+        _updater.UpdateReady += OnUpdateReady;
+        _updater.Start();
+    }
+
+    // ---- Updates -----------------------------------------------------------------------------------------------
+
+    private void OnUpdateReady(string version)
+    {
+        _readyVersion = version;
+        _updateItem.Text = $"Update to {version}";
+        _updateItem.Visible = _skipItem.Visible = _updateSeparator.Visible = true;
+        Log.Info($"Version {version} is ready to install.");
+        ShowNotification("Update ready",
+            $"Version {version} is downloaded. Click here, or Update to {version} in the menu, to install it. The window order stays as it is.",
+            isUpdate: true);
+    }
+
+    private async void CheckForUpdates()
+    {
+        UpdateStatus status = await _updater.CheckNowAsync();
+
+        // A new version is announced as usual.
+        switch (status.State)
+        {
+            case UpdateState.None:
+                ShowNotification("No update", $"Version {_updater.CurrentVersion} is the latest.");
+                break;
+            case UpdateState.Failed:
+                ShowNotification("Couldn't check for updates", "Check your internet connection and try again later.");
+                break;
+        }
+    }
+
+    private async Task SetAutomaticAsync(ToolStripMenuItem item)
+    {
+        bool wanted = item.Checked;
+        if (!await _updater.SetAutomaticAsync(wanted))
+        {
+            item.Checked = !wanted;
+            ShowNotification("Couldn't change it", "The updater didn't respond. Try again in a moment.");
+        }
+    }
+
+    /// <summary>
+    /// Asks the updater to install the downloaded version, then closes, and the updater opens the app again. The
+    /// saved order is kept, and the taskbar buttons stay where they are meanwhile.
+    /// </summary>
+    private async void InstallUpdate()
+    {
+        if (_installing || _readyVersion is null) return;
+        _installing = true;
+
+        Log.Info($"Installing version {_readyVersion}.");
+        if (await _updater.InstallAsync())
+        {
+            Log.Info("The updater took the update, so the app closes.");
+            ExitThread();
+            return;
+        }
+
+        _installing = false;
+        ShowNotification("Couldn't update", "The updater didn't respond. Try again in a moment.");
+    }
+
+    // The menu stops offering it straight away. If the updater couldn't be reached, the files stay, and the update is
+    // offered again on its next look at the updater, within a minute.
+    private async void DismissUpdate()
+    {
+        if (_readyVersion is not { } version) return;
+        _readyVersion = null;
+        _updateItem.Visible = _skipItem.Visible = _updateSeparator.Visible = false;
+        if (!await _updater.DismissAsync(version)) Log.Info($"The updater didn't confirm skipping version {version}.");
+    }
+
+    private void ShowNotification(string title, string message, bool isUpdate = false)
+    {
+        _balloonIsUpdate = isUpdate;
+        _tray.ShowBalloonTip(5000, title, message, ToolTipIcon.None);
     }
 
     /// <summary>
@@ -95,7 +218,7 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>A notification that it's running and how it's used, as it has no window to show.</summary>
-    private void Announce() => _tray.ShowBalloonTip(5000, $"{Name} is running", HowTo, ToolTipIcon.None);
+    private void Announce() => ShowNotification($"{Name} is running", HowTo);
 
     private static void SetStartWithWindows(bool enabled)
     {
@@ -122,6 +245,8 @@ internal sealed class TrayContext : ApplicationContext
         if (disposing)
         {
             _announceWait.Unregister(null);
+            _updater.Dispose();
+            _updateFont.Dispose();
             _drag?.Dispose();
             _hookCheck.Dispose();
             _hook?.Dispose();
@@ -153,7 +278,7 @@ internal sealed class TrayContext : ApplicationContext
     }
 }
 
-/// <summary>The app's icon (Assets/AppIcon.ico): three taskbar buttons lined up in order.</summary>
+/// <summary>The app's icon (Assets/AppIcon.ico): a white window in front of a gray one, with a white round arrow over the top and a gray one under the bottom swapping them.</summary>
 internal static class AppIcon
 {
     /// <summary>The icon at the given size, picked from the sizes the .ico holds.</summary>

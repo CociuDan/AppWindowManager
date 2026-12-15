@@ -17,6 +17,7 @@ internal static class AppUninstaller
 
         progress.Report(0.05);
         RunningApp.CloseEverywhere(installFolder);
+        UpdaterService.Remove();
 
         progress.Report(0.15);
         UserCleanup.RemoveForEveryone();
@@ -28,6 +29,9 @@ internal static class AppUninstaller
             machine.DeleteSubKeyTree(InstallLayout.UninstallKeyPath, throwOnMissingSubKey: false);
             machine.DeleteSubKeyTree(InstallLayout.RegistryKeyPath, throwOnMissingSubKey: false);
         }
+
+        progress.Report(0.7);
+        InstalledFiles.DeleteFolder(InstallLayout.DataFolder);
 
         progress.Report(0.8);
         if (installFolder is not null)

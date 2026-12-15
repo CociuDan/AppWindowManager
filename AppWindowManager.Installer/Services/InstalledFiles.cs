@@ -12,13 +12,32 @@ internal static class InstalledFiles
     private static readonly TimeSpan RetryEvery = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
-    /// Removes the app and the uninstaller from the folder, then the folder itself if nothing else is in it. A file
-    /// still locked after a few seconds, such as one a closing program hasn't let go of yet, is left for Windows to
-    /// delete when it restarts.
+    /// Removes the app, the updater, the downloaded installer and the uninstaller from the folder, with any folders
+    /// left over from an update, then the folder itself if nothing else is in it. A file still locked after a few
+    /// seconds, such as one a closing program hasn't let go of yet, is left for Windows to delete when it restarts.
     /// </summary>
     public static void Remove(string installFolder)
     {
-        DeleteFolder(InstallLayout.AppFolder(installFolder));
+        var appFolder = InstallLayout.AppFolder(installFolder);
+        var updaterFolder = InstallLayout.UpdaterFolder(installFolder);
+        string[] folders =
+        [
+            appFolder, .. FolderSwap.Leftovers(appFolder),
+            updaterFolder, .. FolderSwap.Leftovers(updaterFolder),
+            InstallLayout.UpdateFolder(installFolder),
+        ];
+
+        foreach (var folder in folders)
+        {
+            DeleteFolder(folder);
+        }
+
+        // DLLs Explorer still had loaded when an update or install replaced the app, renamed out of its way.
+        foreach (var setAside in Directory.Exists(installFolder) ? Directory.GetFiles(installFolder, "*.old") : [])
+        {
+            DeleteFile(setAside);
+        }
+
         DeleteFile(Path.Combine(installFolder, InstallLayout.UninstallerName));
 
         if (Directory.Exists(installFolder) && !Directory.EnumerateFileSystemEntries(installFolder).Any())

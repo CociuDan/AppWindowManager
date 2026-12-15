@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The single installer people download. It installs the app, by default in Program Files, and a copy of it in the
-    install folder is the uninstaller. Published as one self-contained file, so it needs nothing installed.
+    The single installer people download. It installs the app and the updater service, by default in Program Files,
+    and a copy of it in the install folder is the uninstaller. Published as one self-contained file, so it needs nothing installed.
   -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -11,7 +11,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>..\AppWindowManager\Assets\AppIcon.ico</ApplicationIcon>
-    <!-- Asks Windows for administrator rights as it opens, which installing in Program Files needs. -->
+    <!-- Asks Windows for administrator rights as it opens, which installing in Program Files and setting up the service need. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyTitle>App Window Manager setup</AssemblyTitle>
     <!-- Self-contained needs a runtime named, so Windows on x64, like the app. -->
@@ -24,10 +24,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AppWindowManager.Shared\AppWindowManager.Shared.csproj" />
   </ItemGroup>
 
-  <!-- The pipeline sets AppPackage to the release's zip of the app. A build without it has nothing to install. -->
+  <!-- The pipeline sets AppPackage to the release's zip of the app and the updater. A build without it has nothing to install. -->
   <ItemGroup Condition="'$(AppPackage)' != ''">
     <EmbeddedResource Include="$(AppPackage)" LogicalName="AppPackage.zip" />
   </ItemGroup>

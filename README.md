@@ -116,8 +116,8 @@ updater service.
 Each person's order and settings are kept in `%LocalAppData%\AppWindowManager\order.json`, with the previous save as
 `order.json.bak`.
 
-The icon, three taskbar buttons lined up in order, is drawn in `AppWindowManager/Assets/AppIcon.svg`;
-`tools/Make-AppIcon.ps1` makes `AppIcon.ico` from the same shapes, and the installer draws them in
+The icon, a white app window in front of a gray one, swapped by a white round arrow over the top and a gray one under the bottom, is drawn in
+`AppWindowManager/Assets/AppIcon.svg`; `tools/Make-AppIcon.ps1` has Edge draw it at each size for `AppIcon.ico`, and the installer draws the same shapes in
 `Views/AppIconMark.xaml`.
 
 ## Install
@@ -126,22 +126,55 @@ Run `AppWindowManager-Setup.exe` from the latest release. It's one file that nee
 .NET. Windows asks for administrator permission once, as it opens. Its page asks where to install, with
 `C:\Program Files\AppWindowManager` filled in, or the folder it's already in. Picking a folder with **Browse…**
 installs into a `AppWindowManager` folder inside it. **Install** shows its progress page while it copies the app,
-adds Start menu shortcuts for the app and its uninstaller and an entry in **Installed apps**, then opens the app,
-without administrator rights. It's installed for everyone on the PC; each person keeps their own order. Running a
+adds Start menu shortcuts for the app and its uninstaller and an entry in **Installed apps**, and sets up the updater,
+then opens the app, without administrator rights. It's installed for everyone on the PC; each person keeps their own order. Running a
 newer installer over it replaces it, closing the app first. The repository is private, so the download only works
 while signed in to GitHub. The installer isn't signed, so SmartScreen may warn: choose **More info**, then
 **Run anyway**.
 
-The install folder holds `app`, the app itself, and `Uninstall.exe`, a copy of the installer. Only administrators and
-Windows can change either, which the installer makes sure of for a folder other than Program Files too. A copy of
-the installer built anywhere but the pipeline or `tools/Build-Setup.ps1` has nothing inside to install, and says so.
+The install folder holds `app`, the app itself, `updater`, the updater service, `Uninstall.exe`, a copy of the
+installer, and the hidden `.update` folder, where the updater keeps the latest version's installer. Only
+administrators and Windows can change any of it, which the installer makes sure of for a folder other than Program
+Files too. A copy of the installer built anywhere but the pipeline or `tools/Build-Setup.ps1` has nothing inside to
+install, and says so.
+
+## Updates
+
+As in BluetoothAudioManager. Programs in Program Files can only be changed with administrator rights, so a Windows
+service, **App Window Manager Updater** (`AppWindowManager.Updater`), does it. It starts with Windows and checks the
+latest release when it starts and every 4 hours; to change how often, set `CheckEvery`, as hours:minutes:seconds
+such as `"04:00:00"` and at least 10 seconds, in `C:\ProgramData\AppWindowManager\updater.json`, which it reads
+before each wait. It downloads a new version's installer, the same `AppWindowManager-Setup.exe`, to the hidden
+`.update` folder, checks it against the SHA-256 checksum GitHub lists for the release file, and has it unpack the new
+app beside the installed one in the background. It writes what it does to `updater.log` beside `updater.json`.
+
+The app asks the updater every minute whether a version is ready. Then a notification says **Update ready**, and the
+tray menu gets **Update to *version*** at the top, with **Skip this version** under it. Clicking the notification, or
+**Update to *version***, closes the app; the updater swaps the app's folder for the unpacked one, putting the old one
+back if that fails, and opens the app again straight away. The installer then replaces the updater itself and records
+the new version in the background. If the new app isn't unpacked yet, the installer does it all as it goes, which
+takes a few seconds longer. The saved order is kept, and the taskbar buttons stay where they are meanwhile.
+**Skip this version** has the updater delete its files and not offer it again by itself, only after **Check for
+updates**; a newer version is offered as usual.
+
+In the tray menu, **Check for updates** checks straight away and says if there's nothing new or GitHub can't be
+reached, and **Check for updates automatically** turns the updater's own checking off or on, for everyone on the PC,
+as there's one updater. An update only installs when someone chooses it. A version that fails to install isn't offered
+again until a newer one comes out. If someone else signed in has the app open, the update waits until they close it.
+Explorer keeps the app's taskbar DLL loaded for a moment after the app closes; the swap waits for it, and a DLL still
+loaded is renamed out of the way and deleted later. The app only asks for the status, a check, or the install or
+dismissal of what the updater downloaded and checked itself, and only the installed app can ask for an install or a
+change, so nothing can use the updater to run its own files with administrator rights. Builds that weren't
+installed, like one run from the code, never ask, and the menu doesn't show the update items.
 
 ## Uninstall
 
 From **Installed apps**, or with **Uninstall App Window Manager** in the Start menu. After Windows asks for
 permission, its page lists what goes, and **Uninstall** closes the app for everyone and removes:
 
-- the app, its shortcuts and its entry in Installed apps
+- the app, the updater service, the downloaded installer, and the updater's settings and log in
+  `C:\ProgramData\AppWindowManager`
+- its shortcuts and its entry in Installed apps
 - for everyone on the PC, including people who aren't signed in: their saved order and log in
   `%LocalAppData%\AppWindowManager`, and their Start with Windows entry
 
@@ -151,6 +184,8 @@ copy, which Windows deletes when it next restarts.
 ## Troubleshooting
 
 - **Log:** `%LocalAppData%\AppWindowManager\app.log` (what opened, what was recognised, each reorder).
+- **Updater log:** `C:\ProgramData\AppWindowManager\updater.log` (each check, download and update, timed to the
+  millisecond).
 - **A window of an app running as administrator doesn't move:** Windows may not let a normal app touch it; ignore
   that app.
 
@@ -201,9 +236,25 @@ The **Build** workflow (`.github/workflows/build.yml`) runs only when started by
 - picks the version: leave it empty to add 1 to the last `v*` tag (the first is 0.0.1), or enter one, such as 1.0.0,
   to jump to it; later runs count up from there (`.github/scripts/Get-NextVersion.ps1`, the same as
   BluetoothAudioManager's);
-- publishes the app self-contained and zips it into the installer, stamping the version into both;
+- publishes the app and the updater self-contained and zips them into the installer, stamping the version into all
+  three, with the update token built into the updater;
 - tags the commit, such as `v0.0.3`, and creates a GitHub release with `AppWindowManager-Setup.exe`.
 
 The run's title shows the version it will take, from the `NEXT_VERSION` variable each run saves. That needs a
 `VARIABLES_TOKEN` secret: a fine-grained token for this repository with read and write access to Variables only.
 Without it the release is still made and the run only warns.
+
+The repository is private, so the updater downloads releases with a read-only GitHub token the pipeline builds in.
+It's never in the code, and the app doesn't carry it. To set it up:
+
+1. On GitHub, open **Settings**, **Developer settings**, **Personal access tokens**, **Fine-grained tokens**, then
+   **Generate new token**. Give it access to only this repository, with **Contents** set to **Read-only**, and copy it.
+2. In this repository, open **Settings**, **Secrets and variables**, **Actions**, then **New repository secret**. Name
+   it `UPDATE_TOKEN` and paste the token.
+
+The Build workflow stops if the secret is missing. Don't give `UPDATE_TOKEN` the Variables permission, nor
+`VARIABLES_TOKEN` Contents: `UPDATE_TOKEN` is built into the updater on every PC, and anyone with the installed app
+could take it out and read this repository, though not change it. Before it expires, make a new one, replace the
+secret and run Build: installed copies download that update with the old token and get the new one with it. A copy
+that stays offline until the old token expires has to be installed again by hand. `tools/Build-Setup.ps1` takes the
+token as `-UpdateToken`; without it, its installer works but can't update.

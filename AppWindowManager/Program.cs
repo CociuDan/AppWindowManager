@@ -1,3 +1,5 @@
+using AppWindowManager.Shared;
+
 namespace AppWindowManager;
 
 /// <summary>
@@ -30,7 +32,9 @@ internal static class Program
         {
             ApplicationConfiguration.Initialize();
             using var announceRequests = new EventWaitHandle(false, EventResetMode.AutoReset, AnnounceEventName);
-            bool openedByHand = !args.Contains(Startup.Argument, StringComparer.OrdinalIgnoreCase);
+            // Not when Windows starts it, nor when the updater opens it again after an update: it was running already.
+            bool openedByHand = !args.Contains(Startup.Argument, StringComparer.OrdinalIgnoreCase)
+                && !args.Contains(InstallLayout.UpdatedArgument, StringComparer.OrdinalIgnoreCase);
             using var context = new TrayContext(openedByHand, announceRequests);
             Application.Run(context);
             Log.Info("Exited.");

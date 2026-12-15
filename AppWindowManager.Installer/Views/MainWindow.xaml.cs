@@ -10,7 +10,7 @@ namespace AppWindowManager.Installer.Views;
 /// <summary>The installer's first page: where to install. Install then shows the progress page and opens the app.</summary>
 public partial class MainWindow : Window
 {
-    private const string Note = "For everyone on this PC. Each person keeps their own window order.";
+    private const string Note = "For everyone on this PC. Each person keeps their own window order. Updates install here too, through the updater installed with the app.";
 
     private static readonly Brush NoteBrush = new SolidColorBrush(Color.FromRgb(0xCF, 0xCF, 0xCF));
     private static readonly Brush ProblemBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0xA4));
