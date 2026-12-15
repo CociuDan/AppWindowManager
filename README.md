@@ -197,8 +197,12 @@ copy, which Windows deletes when it next restarts.
 
 ## Development
 
-Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download), and for the taskbar DLL, Visual Studio with the
-"Desktop development with C++" workload.
+Needs the .NET SDK version that `global.json` names, exactly (now 10.0.405, from the
+[.NET 10 downloads](https://dotnet.microsoft.com/download/dotnet/10.0)), and for the taskbar DLL, Visual Studio with
+the "Desktop development with C++" workload. The build pipeline installs the same SDK. It has to be the same, because
+the SDK picks the version of packages it adds by itself, which the lock files record.
+
+To move to a newer SDK, change the version in `global.json`, build once, and commit the lock files the build updated.
 
 The solution holds the DLL (`AppWindowManager.Taskbar`, C++) along with the .NET projects. Visual Studio builds it all,
 the DLL first, and the app's build copies the DLL next to the app. `dotnet` can't build C++, so on the command line

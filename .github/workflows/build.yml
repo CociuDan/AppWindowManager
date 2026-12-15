@@ -45,10 +45,12 @@ jobs:
           "number=$version" >> $env:GITHUB_OUTPUT
           "## Version $version" >> $env:GITHUB_STEP_SUMMARY
 
+      # Exactly the SDK global.json names, as on the PC that wrote the lock files: the SDK decides the version of
+      # packages it adds itself, such as the one for publishing the installer as a single file.
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       # The solution holds the DLL that moves thumbnails inside Explorer, which is C++, so Visual Studio's MSBuild
       # builds it rather than dotnet. It builds the DLL before the app, which takes it into its output and package.
