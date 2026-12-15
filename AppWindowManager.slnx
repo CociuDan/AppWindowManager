@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="AppWindowManager/AppWindowManager.csproj" />
+  <Project Path="AppWindowManager.Shared/AppWindowManager.Shared.csproj" />
+  <Project Path="AppWindowManager.Installer/AppWindowManager.Installer.csproj" />
+  <Project Path="AppWindowManager.Tests/AppWindowManager.Tests.csproj" />
+</Solution>

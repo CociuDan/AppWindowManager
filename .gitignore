@@ -1,0 +1,15 @@
+# .NET
+bin/
+obj/
+*.user
+
+# Build output (tools/Build-Setup.ps1 and the Build workflow)
+publish/
+package/
+installer/
+release/
+
+# IDEs
+.vs/
+.vscode/
+.idea/

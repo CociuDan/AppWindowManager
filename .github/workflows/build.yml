@@ -1,0 +1,131 @@
+# Builds and tests the app in Release mode, makes its installer, and publishes it as a GitHub release.
+# It runs only when started by hand: GitHub, the repository's Actions tab, "Build", "Run workflow".
+#
+# Each successful run gets a version, tags its commit with it, such as v0.0.3, and creates a release with the installer.
+# Leave the version empty to take the highest tagged version and add 1 to its last number, or enter one, such as 2.0.0,
+# to set it. Later runs then count up from there.
+name: Build
+# The title in the Actions list. GitHub sets it as the run starts, before anything inside it runs, and it can only read
+# inputs and the repository's variables. So each run saves the following version in the NEXT_VERSION variable for the
+# next run's title. The tags still decide the version itself, so a title can only be off if that variable couldn't be saved.
+run-name: Build ${{ inputs.version || vars.NEXT_VERSION || '(next version)' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 2.0.0. Leave empty to add 1 to the last version."
+        required: false
+        default: ""
+
+permissions:
+  # Write access is needed to push the version tag and create the release.
+  contents: write
+
+jobs:
+  build:
+    # The app is Windows-only, and its tests call Windows itself.
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          # The whole history, so the version tags are there.
+          fetch-depth: 0
+
+      - name: Choose the version
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          $version = ./.github/scripts/Get-NextVersion.ps1 -Requested $env:REQUESTED
+          Write-Host "Building version $version"
+          "number=$version" >> $env:GITHUB_OUTPUT
+          "## Version $version" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # The DLL that moves thumbnails inside Explorer: C++, so built by Visual Studio's MSBuild, before the app, which
+      # takes it into its output and package.
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build the taskbar DLL
+        run: msbuild AppWindowManager.Taskbar/AppWindowManager.Taskbar.vcxproj -p:Configuration=Release -p:Platform=x64 -nologo -v:minimal
+
+      - name: Restore packages
+        run: dotnet restore AppWindowManager.slnx
+
+      - name: Build
+        run: dotnet build AppWindowManager.slnx --configuration Release --no-restore -p:Version=${{ steps.version.outputs.number }}
+
+      - name: Test
+        run: dotnet test AppWindowManager.slnx --configuration Release --no-build --verbosity normal
+
+      # The app, self-contained so it needs nothing installed, zipped for the installer to carry. The zip only goes
+      # into the installer, not the release. Precompiled (ReadyToRun), so the app starts without compiling itself first.
+      - name: Make the package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          dotnet publish AppWindowManager --configuration Release --runtime win-x64 --self-contained --output package/app -p:Version=$env:VERSION -p:PublishReadyToRun=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path package/app/AppWindowManager.Taskbar.dll)) { throw 'The taskbar DLL is missing from the package.' }
+          Compress-Archive -Path package/app -DestinationPath package/AppWindowManager.zip
+
+      # The release's one file: the installer, carrying the package, self-contained in a single file so it needs nothing
+      # installed. A copy of it in the install folder is the uninstaller.
+      - name: Make the installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          dotnet publish AppWindowManager.Installer --configuration Release --output installer `
+            -p:Version=$env:VERSION `
+            -p:AppPackage="$PWD/package/AppWindowManager.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item installer/AppWindowManager.Installer.exe release/AppWindowManager-Setup.exe
+
+      # After everything that can fail, so only a build that passed takes up a version.
+      - name: Tag the version
+        run: |
+          git tag v${{ steps.version.outputs.number }}
+          git push origin v${{ steps.version.outputs.number }}
+
+      # Shown in the Releases box on the repository's main page. The notes list the changes since the previous release.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create v${{ steps.version.outputs.number }}
+          release/AppWindowManager-Setup.exe
+          --title v${{ steps.version.outputs.number }} --generate-notes --verify-tag
+
+      # The following version, for the next run's title. GitHub's own token can't change variables, so this uses the
+      # VARIABLES_TOKEN secret: a token allowed only to read and write this repository's variables. Without it, or if it
+      # has expired, the release is still made and this only warns, as the title is all that depends on it.
+      - name: Save the next version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.VARIABLES_TOKEN }}
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          $current = [version]$env:VERSION
+          $next = "$($current.Major).$($current.Minor).$($current.Build + 1)"
+          if (-not $env:GH_TOKEN) {
+            Write-Host "::warning::The VARIABLES_TOKEN secret is missing, so the next run's title can't show version $next."
+            exit 0
+          }
+          gh variable set NEXT_VERSION --body $next --repo "${{ github.repository }}"
+          if ($LASTEXITCODE) {
+            Write-Host "::warning::Couldn't save the next version, $next, for the next run's title. VARIABLES_TOKEN may have expired."
+            exit 0
+          }
+          Write-Host "The next run will be titled Build $next"

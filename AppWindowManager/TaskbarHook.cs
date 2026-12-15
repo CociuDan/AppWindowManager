@@ -1,0 +1,245 @@
+using System.Runtime.InteropServices;
+
+namespace AppWindowManager;
+
+/// <summary>
+/// AppWindowManager.Taskbar.dll, the C++ part that runs inside Explorer: it's loaded there by hooking the taskbar's
+/// thread (WH_GETMESSAGE), and asked things by posting messages to the task list window, which it answers with
+/// WM_COPYDATA to this class's own window. Keep in step with Protocol.h.
+/// <para>Only when the hook is set is the DLL in Explorer; disposing of this takes it out.</para>
+/// </summary>
+internal sealed class TaskbarHook : IDisposable
+{
+    public const string DllName = "AppWindowManager.Taskbar.dll";
+
+    private const int WH_GETMESSAGE = 3;
+    private const int WM_COPYDATA = 0x004A;
+    private const nuint ReplyDescribe = 0x41574D01;
+    private const nuint ReplyMove = 0x41574D02;
+    private const nuint ReplyOrder = 0x41574D03;
+
+    private static readonly uint DescribeMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Describe");
+    private static readonly uint ConnectMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Connect");
+    private static readonly uint MoveMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Move");
+    private static readonly uint DragMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Drag");
+    private static readonly uint OrderMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Order");
+    private readonly object _asking = new(); // one question at a time, as answers aren't told apart but by kind
+
+    private readonly IntPtr _module;
+    private readonly IntPtr _hook;
+    private readonly IntPtr _taskList;
+    private readonly ReplyWindow _replies = new();
+
+    private TaskbarHook(IntPtr module, IntPtr hook, IntPtr taskList)
+    {
+        _module = module;
+        _hook = hook;
+        _taskList = taskList;
+    }
+
+    /// <summary>Loads the DLL into Explorer, or returns null with the reason in <paramref name="problem"/>.</summary>
+    public static TaskbarHook? TryStart(out string? problem)
+    {
+        problem = null;
+        string path = Path.Combine(AppContext.BaseDirectory, DllName);
+        if (!File.Exists(path))
+        {
+            problem = $"{DllName} isn't next to the app";
+            return null;
+        }
+
+        IntPtr taskList = FindTaskList();
+        uint thread = taskList == IntPtr.Zero ? 0 : GetWindowThreadProcessId(taskList, out _);
+        if (thread == 0)
+        {
+            problem = "the taskbar wasn't found";
+            return null;
+        }
+
+        IntPtr module = LoadLibrary(path);
+        if (module == IntPtr.Zero)
+        {
+            problem = $"{DllName} didn't load (error {Marshal.GetLastWin32Error()})";
+            return null;
+        }
+        IntPtr proc = GetProcAddress(module, "GetMsgProc");
+        IntPtr hook = proc == IntPtr.Zero ? IntPtr.Zero : SetWindowsHookEx(WH_GETMESSAGE, proc, module, thread);
+        if (hook == IntPtr.Zero)
+        {
+            problem = $"the taskbar couldn't be hooked (error {Marshal.GetLastWin32Error()})";
+            FreeLibrary(module);
+            return null;
+        }
+        var started = new TaskbarHook(module, hook, taskList);
+        PostMessage(taskList, ConnectMessage, started._replies.Handle, IntPtr.Zero);
+        return started;
+    }
+
+    /// <summary>Raised on this class's thread with the DLL's answer to each <see cref="Move"/>.</summary>
+    public event Action<string>? Moved
+    {
+        add => _replies.Moved += value;
+        remove => _replies.Moved -= value;
+    }
+
+    /// <summary>
+    /// Asks the DLL to move the window within its group, before <paramref name="before"/> (another of the group's
+    /// windows) or last when that's zero: in Explorer's own lists, so no button leaves the taskbar and an open
+    /// preview stays open. Answered through <see cref="Moved"/>.
+    /// </summary>
+    public bool Move(IntPtr window, IntPtr before) => PostMessage(_taskList, MoveMessage, window, before);
+
+    /// <summary>
+    /// A thumbnail is being dragged, or no longer is: meanwhile the preview gets no mouse messages, so it stays open
+    /// and doesn't start Peek on the thumbnail under the pointer. Safe to call from any thread.
+    /// </summary>
+    public void Dragging(bool dragging) => PostMessage(_taskList, DragMessage, dragging ? 1 : 0, IntPtr.Zero);
+
+    /// <summary>Whether the taskbar this was set up for is still there (Explorer restarts make a new one).</summary>
+    public bool IsAlive => IsWindow(_taskList);
+
+    /// <summary>
+    /// Asks the DLL to find Explorer's lists the window is in and describe them, without changing anything. Waits on
+    /// this thread's messages for the answer, which comes as a message to this class's window. Null when none came.
+    /// </summary>
+    public string? Describe(IntPtr window, TimeSpan timeout) => Ask(DescribeMessage, ReplyDescribe, window, timeout);
+
+    /// <summary>
+    /// The windows of the window's group, in the order Explorer shows their thumbnails, or null when the DLL couldn't
+    /// say. From any thread but this class's, which then has to be free to take the answer; or from that one.
+    /// </summary>
+    public IReadOnlyList<IntPtr>? Order(IntPtr window, TimeSpan timeout)
+    {
+        string? text = Ask(OrderMessage, ReplyOrder, window, timeout);
+        return text is not null && text.StartsWith("order=", StringComparison.Ordinal) ? ParseOrder(text) : null;
+    }
+
+    /// <summary>The order in a "key=value" answer's "order=" line, or null when there's none.</summary>
+    public static IReadOnlyList<IntPtr>? ParseOrder(string text)
+    {
+        string? line = text.Split('\n').FirstOrDefault(l => l.StartsWith("order=", StringComparison.Ordinal));
+        if (line is null || line.Length == "order=".Length) return null;
+        var order = new List<IntPtr>();
+        foreach (string hex in line["order=".Length..].Split(','))
+        {
+            if (!long.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out long handle)) return null;
+            order.Add(new IntPtr(handle));
+        }
+        return order;
+    }
+
+    private string? Ask(uint message, nuint reply, IntPtr window, TimeSpan timeout)
+    {
+        bool own = _replies.IsOwnThread;
+        lock (_asking)
+        {
+            _replies.Take(reply);
+            if (!PostMessage(_taskList, message, _replies.Handle, window)) return null;
+            DateTime until = DateTime.UtcNow + timeout;
+            while (DateTime.UtcNow < until)
+            {
+                if (own) Application.DoEvents();
+                if (_replies.Take(reply) is { } text) return text;
+                Thread.Sleep(own ? 10 : 2);
+            }
+            return null;
+        }
+    }
+
+    public void Dispose()
+    {
+        UnhookWindowsHookEx(_hook);
+        // Explorer lets go of the DLL as its taskbar thread next takes a message.
+        PostMessage(_taskList, 0, IntPtr.Zero, IntPtr.Zero);
+        FreeLibrary(_module);
+        _replies.Dispose();
+    }
+
+    private static IntPtr FindTaskList()
+    {
+        IntPtr tray = NativeMethods.FindWindow("Shell_TrayWnd", null);
+        IntPtr found = IntPtr.Zero;
+        if (tray == IntPtr.Zero) return found;
+        NativeMethods.EnumChildWindows(tray, (h, _) =>
+        {
+            if (NativeMethods.ClassNameOf(h) != "MSTaskListWClass") return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// <summary>A message-only window the DLL sends its answers to.</summary>
+    private sealed class ReplyWindow : NativeWindow, IDisposable
+    {
+        private static readonly IntPtr HWND_MESSAGE = new(-3);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<nuint, string> _received = [];
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+
+        public event Action<string>? Moved;
+
+        public ReplyWindow() => CreateHandle(new CreateParams { Parent = HWND_MESSAGE });
+
+        public bool IsOwnThread => Environment.CurrentManagedThreadId == _thread;
+
+        public string? Take(nuint kind) => _received.TryRemove(kind, out string? text) ? text : null;
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_COPYDATA)
+            {
+                var data = Marshal.PtrToStructure<COPYDATASTRUCT>(m.LParam);
+                if (data.lpData != IntPtr.Zero && data.cbData >= 2)
+                {
+                    string text = Marshal.PtrToStringUni(data.lpData, (int)(data.cbData / 2) - 1);
+                    if (data.dwData == ReplyMove) Moved?.Invoke(text);
+                    else _received[data.dwData] = text;
+                }
+                m.Result = 1;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        public void Dispose() => DestroyHandle();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct COPYDATASTRUCT
+    {
+        public nuint dwData;
+        public uint cbData;
+        public IntPtr lpData;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessage(string name);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookEx(int hook, IntPtr proc, IntPtr module, uint threadId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnhookWindowsHookEx(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(IntPtr hwnd);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadLibrary(string path);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi)]
+    private static extern IntPtr GetProcAddress(IntPtr module, string name);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FreeLibrary(IntPtr module);
+}

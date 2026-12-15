@@ -1,0 +1,107 @@
+namespace AppWindowManager;
+
+/// <summary>Recognises reopened windows as remembered entries.</summary>
+internal static class Matching
+{
+    /// <summary>
+    /// Pairs windows with entries, each used once. A window can only be an entry of the same app (exe). Among those,
+    /// the same title counts most, then a similar title, the same window class and a similar place on the screen, so an
+    /// app with several windows gets each back in its own slot. An app's window whose title changed still takes that
+    /// app's free slot.
+    /// </summary>
+    public static Dictionary<IntPtr, string> MatchWindowsToEntries(IEnumerable<AppWindow> windows, IEnumerable<Entry> entries)
+    {
+        List<Entry> candidates = entries.ToList();
+        var pairs = new List<(IntPtr Window, string Entry, double Score)>();
+        foreach (AppWindow window in windows)
+        {
+            foreach (Entry entry in candidates)
+            {
+                double score = Score(window, entry);
+                if (score > 0) pairs.Add((window.Handle, entry.Id, score));
+            }
+        }
+
+        // Greedy one-to-one assignment: best-scoring pairs first. A stable sort keeps ties in the given order.
+        var result = new Dictionary<IntPtr, string>();
+        var usedEntries = new HashSet<string>();
+        foreach (var pair in pairs.OrderByDescending(p => p.Score))
+        {
+            if (result.ContainsKey(pair.Window) || usedEntries.Contains(pair.Entry)) continue;
+            result[pair.Window] = pair.Entry;
+            usedEntries.Add(pair.Entry);
+        }
+        return result;
+    }
+
+    /// <summary>How well a window fits an entry; 0 when it can't be that entry (another app).</summary>
+    internal static double Score(AppWindow window, Entry entry)
+    {
+        if (!string.Equals(window.ExePath, entry.ExePath, StringComparison.OrdinalIgnoreCase)) return 0;
+
+        double score = 200;
+        if (window.ClassName == entry.ClassName) score += 100;
+
+        if (window.Title == entry.Title) score += 1000;
+        else score += 600 * WordSimilarity(window.Title, entry.Title);
+
+        int distance = Math.Abs(window.Left - entry.Left) + Math.Abs(window.Top - entry.Top) +
+                       Math.Abs(window.Width - entry.Width) + Math.Abs(window.Height - entry.Height);
+        score += Math.Max(0, 400 - distance) / 4.0; // up to 100
+
+        return score;
+    }
+
+    /// <summary>A title at least this similar to a slot's counts as that slot's window, not just another of its app's.</summary>
+    public const double StrongTitle = 0.5;
+
+    /// <summary>How well the title fits the slot's: 1 for the same title, otherwise <see cref="WordSimilarity"/>.</summary>
+    public static double TitleStrength(string title, Entry entry) =>
+        title == entry.Title ? 1 : WordSimilarity(title, entry.Title);
+
+    /// <summary>
+    /// How alike two window titles are, from 0 to 1: the share of words they have in common (Jaccard), comparing what
+    /// names the document or page, not the app. So the app's name at the end ("Report.docx - Word"), file extensions
+    /// (".docx") and Office's bracketed markers ("[AutoRecovered]", "[Compatibility Mode]") are left out, and a title
+    /// that's only the app's name ("Word", on its start screen) is like no document's. Case is ignored.
+    /// </summary>
+    internal static double WordSimilarity(string a, string b)
+    {
+        string? appName = AppNameOf(a) ?? AppNameOf(b);
+        HashSet<string> wordsA = Words(Core(a, appName)), wordsB = Words(Core(b, appName));
+        if (wordsA.Count == 0 || wordsB.Count == 0) return 0;
+        int shared = wordsA.Count(wordsB.Contains);
+        return (double)shared / (wordsA.Count + wordsB.Count - shared);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex Markers = new(@"\[[^\]]*\]");
+    private static readonly System.Text.RegularExpressions.Regex Extensions = new(@"(?<=\w)\.[A-Za-z][A-Za-z0-9]{0,4}\b");
+    private static readonly string[] Separators = [" - ", " — ", " – "];
+
+    /// <summary>The last part of a title such as "Report.docx - Word": by Windows' convention, the app's name.</summary>
+    private static string? AppNameOf(string title)
+    {
+        string[] parts = Markers.Replace(title, "").Split(Separators, StringSplitOptions.TrimEntries);
+        return parts.Length >= 2 && parts[^1].Length > 0 ? parts[^1] : null;
+    }
+
+    /// <summary>The title without markers and without the app's name, at the end or as the whole title.</summary>
+    private static string Core(string title, string? appName)
+    {
+        string text = Markers.Replace(title, "").Trim();
+        if (appName is null) return text;
+        if (text.Equals(appName, StringComparison.OrdinalIgnoreCase)) return "";
+        foreach (string separator in Separators)
+        {
+            string tail = separator + appName;
+            if (text.EndsWith(tail, StringComparison.OrdinalIgnoreCase)) return text[..^tail.Length];
+        }
+        return text;
+    }
+
+    private static HashSet<string> Words(string text) =>
+        System.Text.RegularExpressions.Regex.Split(Extensions.Replace(text, ""), @"[^\p{L}\p{Nd}]+")
+            .Where(w => w.Length > 0)
+            .Select(w => w.ToLowerInvariant())
+            .ToHashSet();
+}

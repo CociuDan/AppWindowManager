@@ -1,0 +1,209 @@
+# AppWindowManager
+
+Keeps every app's windows in a fixed order on the Windows taskbar, across app and PC restarts.
+
+When apps reopen, after a restart or one by one during the day, their taskbar buttons appear in whatever order
+the windows happened to open, so the order you set (with 7+ Taskbar Tweaker, for example) is lost.
+AppWindowManager remembers each window's place, recognises the window when it opens again, and puts its
+button back there.
+
+It's the all-apps version of [BrowserWindowOrder](https://github.com/CociuDan/BrowserWindowOrder), which does
+this for a Chromium browser's windows using their tabs. Windows 10.
+
+## Which windows keep their place
+
+Most apps open one window when you click their icon, and that's what comes back after a restart. For those, the
+app's slot is all there is to remember: the window takes its app's place, whatever its title says now.
+
+Some apps reopen several windows with one click, such as browsers restoring their last session or VS Code reopening
+its folders. Their windows keep their places too: each slot remembers its window's title, and a reopened window
+takes the slot whose title matches. While those windows load, their titles say "New Tab" or "Visual Studio Code" for
+a few seconds, so for 30 seconds after a window opens it's matched again each time its title changes, and its button
+moves to the right place once the real title shows.
+
+Apps like Word open a window first and the document later: Word's start screen is a window titled just "Word",
+which takes one of Word's places until you open a document in it. A window like that, whose title doesn't show which
+of its app's places is really its own, moves to the right one when its title changes, however long that takes: when
+you open `Budget.docx` from the start screen, it goes to Budget's place.
+
+## After the PC shuts down unexpectedly
+
+The order is saved within a few seconds of every change, and saved so a power cut can't damage it: each save is
+forced onto the disk, not just into Windows' cache, before it replaces the last one, and the one before it is kept as
+`order.json.bak`. If the power goes mid-save and `order.json` comes back empty or garbled, the app uses the backup.
+
+After the restart the app starts with Windows, before your other apps. Word doesn't reopen documents by itself after a
+crash: open Word, and reopen them from its Document Recovery pane, in any order. Each goes back to its place, also
+when Word titles it differently, such as `Report [AutoRecovered]` for `Report.docx`: titles are compared by the
+document's name, leaving out the app's name, the file extension and Office's bracketed markers.
+
+## How it works
+
+| Part | Language | Job |
+|---|---|---|
+| `AppWindowManager/` | C# (.NET 10, Windows Forms) | The tray app: watches windows, learns the order from the taskbar, and moves the buttons back. |
+| `AppWindowManager.Installer/` | C# (.NET 10, WPF) | The installer and uninstaller, `AppWindowManager-Setup.exe`. |
+| `AppWindowManager.Shared/` | C# | What the app and the installer agree on: where things are installed. |
+| `AppWindowManager.Tests/` | C# (xUnit) | Unit tests. |
+
+The taskbar code (reading the buttons' order through MSAA and moving them with `ITaskbarList`) comes from
+BrowserWindowOrder's helper; the installer comes from BluetoothAudioManager's, with the same pages, without its
+updater service.
+
+- **No window, like 7+ Taskbar Tweaker:** the app has only its notification-area icon. The icon's menu has **Put the
+  buttons back in order**, **Start with Windows** and **Exit**. Opened by hand, or again while it runs, it says in a
+  notification that it's running.
+- **Dragging buttons, like 7+ Taskbar Tweaker:** press a window's button on the taskbar and drag it along the
+  taskbar; a blue line shows where it will go and the button being dragged is shaded. Let go and it moves there, and
+  the order is saved. Right-click while dragging, or let go off the taskbar, to cancel. A click without moving still
+  brings the window up or minimises it, and dragging the button up off the taskbar still opens its jump list.
+  Pinned apps' buttons can't be dragged this way, and windows go around them. Underneath, a low-level mouse hook on
+  its own thread holds a press on a window's button back until it knows whether it's a click or a drag, and passes
+  clicks on. To turn dragging off, set `DragToReorder` to `false` in `order.json`, with the app closed.
+- **Combined buttons: drag the thumbnails.** When the taskbar combines an app's windows into one button, hover over
+  it and drag a thumbnail in the preview that opens: as in 7+ Taskbar Tweaker, the other thumbnails make way as it
+  goes, and where it is when you let go is where it stays. Let go off the preview, or right-click, to cancel.
+  As in 7+, this is done inside Explorer, by a small DLL (`AppWindowManager.Taskbar.dll`, from the C++ project of the
+  same name) the app loads into it with a `WH_GETMESSAGE` hook on the taskbar's thread. As the thumbnail passes
+  another, the app asks the DLL to move its window, and the DLL changes the order in the taskbar's own lists: the
+  app's windows, its buttons, and the open preview's thumbnails, whose places and live images (DWM thumbnails) stay
+  with the slots, and slide to their new places. No button leaves the taskbar, so the preview stays open and nothing
+  flickers. The app reads which thumbnail is which window from the DLL too, so it goes by what Explorer shows; should
+  the DLL fail to make a move, letting go puts the buttons back in the order shown instead. While dragging, the
+  DLL keeps the mouse from the preview, so it doesn't start Windows' Peek. The DLL finds those lists anew each time,
+  by following pointers from the taskbar until it reaches the window, rather than from a table of offsets for each
+  Windows build, and changes nothing when what it finds doesn't add up; the app logs what it reports then. The DLL is
+  set again when Explorer restarts.
+  Without the DLL (missing, or not set), the app falls back to a picture of the thumbnails, taken as the drag starts,
+  that takes the preview's place and is rearranged as you go; when you let go, only the buttons that need to move are
+  taken off and put back, and the app presses the app's button until the preview shows every thumbnail again.
+  The preview has no way to say which thumbnail is which window, so the app goes by their order,
+  which is the order it last put the app's buttons in: the saved one. A combined button's windows are its app's (by
+  the AppUserModelID a window sets, like each Brave profile, or else its exe), told apart from another app with as
+  many windows by the name at the end of their titles.
+- **Which windows:** the ones with a taskbar button: visible, top-level, not tool windows, not cloaked (suspended Store
+  apps and windows on other virtual desktops are left out). Store apps are recognised by the app inside
+  ApplicationFrameHost. To leave an app alone, add its exe's full path to `IgnoredApps` in `order.json`, with the app
+  closed.
+- **Recognising a window:** each slot remembers the window's app (exe path), window class, title and position. A
+  window that opens can only take a free slot of its own app; among those, the same title counts most, then a similar
+  title (shared words), the class and the position. An app's window whose title changed still takes that app's free
+  slot. Windows nothing matches get a new slot, last, as their button does. While a window is settling (its first 30
+  seconds), its remembered slot keeps the title it's matched by; a slot made new for it goes again if it turns out to
+  have a remembered one. A window whose title doesn't clearly fit its slot (similar titles share at least half their
+  words) isn't confirmed in it: when its title changes, it takes a free slot of its app whose title fits clearly and
+  better, and its slot keeps the title it had until then.
+- **Opening and closing windows:** the app watches windows appear, get their titles and disappear
+  (`SetWinEventHook`). It waits 1.5 s for things to go quiet, so an app restoring several windows is handled once,
+  then moves the buttons. A closed window keeps its slot until it opens again; slots not used for 60 days are dropped.
+- **Moving buttons:** removes the windows' buttons and adds them back in order (`ITaskbarList`), so no window moves
+  or flickers. If the buttons don't move at all on your setup, set `ReorderMethod` to `HideShow` in `order.json`,
+  with the app closed: it hides and re-shows each window instead, which flickers.
+  It also re-applies the order when Explorer restarts (`TaskbarCreated`).
+- **Taskbar grouping:** Windows keeps each app's buttons together, so an order that mixes apps (Notepad, Code,
+  Notepad) can't be reached: an app's group goes where its first window is, its other windows follow inside the
+  group, and pinned apps keep their places. With grouping turned off (7+ Taskbar Tweaker's *Don't group*), any order
+  works.
+- **Reading the taskbar:** the app reads the buttons, where they are and their names (MSAA), every few seconds, after
+  windows open or close, after it moves buttons, and as a window's button is pressed. Buttons are matched to windows
+  by their names, which are the windows' titles. When the buttons were moved some other way (another tool, say), it
+  saves their new order, except while it's moving buttons itself and while windows that just opened are settling.
+- **Moving only what moved:** the buttons already in place, from the start of the taskbar up to where a button was
+  dropped, stay; only the rest are taken off and put back, so a drag doesn't make the whole taskbar blink.
+- **Start with Windows:** for each person, in their own Run key, as each person has their own order. The installed
+  app turns it on the first time it runs for someone; after that it's theirs to change, in the icon's menu.
+
+Each person's order and settings are kept in `%LocalAppData%\AppWindowManager\order.json`, with the previous save as
+`order.json.bak`.
+
+The icon, three taskbar buttons lined up in order, is drawn in `AppWindowManager/Assets/AppIcon.svg`;
+`tools/Make-AppIcon.ps1` makes `AppIcon.ico` from the same shapes, and the installer draws them in
+`Views/AppIconMark.xaml`.
+
+## Install
+
+Run `AppWindowManager-Setup.exe` from the latest release. It's one file that needs nothing else installed, not even
+.NET. Windows asks for administrator permission once, as it opens. Its page asks where to install, with
+`C:\Program Files\AppWindowManager` filled in, or the folder it's already in. Picking a folder with **Browse…**
+installs into a `AppWindowManager` folder inside it. **Install** shows its progress page while it copies the app,
+adds Start menu shortcuts for the app and its uninstaller and an entry in **Installed apps**, then opens the app,
+without administrator rights. It's installed for everyone on the PC; each person keeps their own order. Running a
+newer installer over it replaces it, closing the app first. The repository is private, so the download only works
+while signed in to GitHub. The installer isn't signed, so SmartScreen may warn: choose **More info**, then
+**Run anyway**.
+
+The install folder holds `app`, the app itself, and `Uninstall.exe`, a copy of the installer. Only administrators and
+Windows can change either, which the installer makes sure of for a folder other than Program Files too. A copy of
+the installer built anywhere but the pipeline or `tools/Build-Setup.ps1` has nothing inside to install, and says so.
+
+## Uninstall
+
+From **Installed apps**, or with **Uninstall App Window Manager** in the Start menu. After Windows asks for
+permission, its page lists what goes, and **Uninstall** closes the app for everyone and removes:
+
+- the app, its shortcuts and its entry in Installed apps
+- for everyone on the PC, including people who aren't signed in: their saved order and log in
+  `%LocalAppData%\AppWindowManager`, and their Start with Windows entry
+
+Your apps stay as they are, and their taskbar buttons stay where they are. The uninstaller runs from a temporary
+copy, which Windows deletes when it next restarts.
+
+## Troubleshooting
+
+- **Log:** `%LocalAppData%\AppWindowManager\app.log` (what opened, what was recognised, each reorder).
+- **A window of an app running as administrator doesn't move:** Windows may not let a normal app touch it; ignore
+  that app.
+
+## Development
+
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download), and for the taskbar DLL, Visual Studio with the
+"Desktop development with C++" workload.
+
+The DLL (`AppWindowManager.Taskbar`, C++) isn't in the solution, as `dotnet` can't build C++: build it with Visual
+Studio's MSBuild first, and the app's build copies it next to the app. Built without it, the app still runs, and
+dragging a thumbnail uses the picture instead.
+
+```powershell
+& "$(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -find 'MSBuild\**\Bin\amd64\MSBuild.exe')" AppWindowManager.Taskbar\AppWindowManager.Taskbar.vcxproj -p:Configuration=Release -p:Platform=x64
+dotnet build AppWindowManager.slnx
+dotnet run --project AppWindowManager
+```
+
+Explorer keeps the DLL loaded while the app runs, so close the app before building the DLL again.
+
+A build run from the code starts with Windows only if you turn it on, and that entry points at the build.
+
+To make the installer locally, the same way the pipeline does, into `release\AppWindowManager-Setup.exe`:
+
+```powershell
+.\tools\Build-Setup.ps1
+```
+
+### Tests
+
+```powershell
+dotnet test AppWindowManager.slnx
+```
+
+The tests cover the logic that doesn't need real windows: recognising windows as slots (`Matching`), keeping and
+applying the saved order and matching settling windows again (`Ordering`), matching taskbar buttons to windows and
+checking the order (`Taskbar`), and saving and loading (`Store`). Reading the real taskbar, the mouse hook, moving
+its buttons and the installer are checked by hand. With `AWM_LIVE=1` set, `LiveProbe` and `LiveMoveProbe` run
+against the real taskbar: the first describes the lists the DLL finds for each combined button, changing nothing; the
+second opens the first combined button's preview, moves its last window first inside Explorer and back, and saves
+screenshots. `LiveDragProbe` drags that preview's thumbnails through the app's own drag code, with made-up mouse input (which the app otherwise ignores), twice in a row, and puts the order back.
+
+### Releases
+
+The **Build** workflow (`.github/workflows/build.yml`) runs only when started by hand: the repository's Actions tab,
+"Build", "Run workflow". It builds and tests in Release mode, then:
+
+- picks the version: leave it empty to add 1 to the last `v*` tag (the first is 0.0.1), or enter one, such as 1.0.0,
+  to jump to it; later runs count up from there (`.github/scripts/Get-NextVersion.ps1`, the same as
+  BluetoothAudioManager's);
+- publishes the app self-contained and zips it into the installer, stamping the version into both;
+- tags the commit, such as `v0.0.3`, and creates a GitHub release with `AppWindowManager-Setup.exe`.
+
+The run's title shows the version it will take, from the `NEXT_VERSION` variable each run saves. That needs a
+`VARIABLES_TOKEN` secret: a fine-grained token for this repository with read and write access to Variables only.
+Without it the release is still made and the run only warns.
