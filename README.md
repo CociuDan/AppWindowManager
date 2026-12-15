@@ -7,8 +7,7 @@ the windows happened to open, so the order you set (with 7+ Taskbar Tweaker, for
 AppWindowManager remembers each window's place, recognises the window when it opens again, and puts its
 button back there.
 
-It's the all-apps version of [BrowserWindowOrder](https://github.com/CociuDan/BrowserWindowOrder), which does
-this for a Chromium browser's windows using their tabs. Windows 10.
+For Windows 10.
 
 ## Which windows keep their place
 
@@ -42,17 +41,16 @@ document's name, leaving out the app's name, the file extension and Office's bra
 | Part | Language | Job |
 |---|---|---|
 | `AppWindowManager/` | C# (.NET 10, Windows Forms) | The tray app: watches windows, learns the order from the taskbar, and moves the buttons back. |
+| `AppWindowManager.Taskbar/` | C++ | The DLL the app loads into Explorer to move thumbnails while they're dragged. |
+| `AppWindowManager.Updater/` | C# (.NET 10, Windows service) | The updater service, which downloads and installs new versions. |
 | `AppWindowManager.Installer/` | C# (.NET 10, WPF) | The installer and uninstaller, `AppWindowManager-Setup.exe`. |
-| `AppWindowManager.Shared/` | C# | What the app and the installer agree on: where things are installed. |
+| `AppWindowManager.Shared/` | C# | What the app, the updater and the installer share: where things are installed, how the app talks to the updater, and the package. |
 | `AppWindowManager.Tests/` | C# (xUnit) | Unit tests. |
 
-The taskbar code (reading the buttons' order through MSAA and moving them with `ITaskbarList`) comes from
-BrowserWindowOrder's helper; the installer comes from BluetoothAudioManager's, with the same pages, without its
-updater service.
-
 - **No window, like 7+ Taskbar Tweaker:** the app has only its notification-area icon. The icon's menu has **Put the
-  buttons back in order**, **Start with Windows** and **Exit**. Opened by hand, or again while it runs, it says in a
-  notification that it's running.
+  buttons back in order**, **Start with Windows**, **Check for updates**, **Check for updates automatically**, the
+  version and **Exit**, and **Update to *version*** when one is ready (see [Updates](#updates)). Opened by hand, or
+  again while it runs, it says in a notification that it's running.
 - **Dragging buttons, like 7+ Taskbar Tweaker:** press a window's button on the taskbar and drag it along the
   taskbar; a blue line shows where it will go and the button being dragged is shaded. Let go and it moves there, and
   the order is saved. Right-click while dragging, or let go off the taskbar, to cancel. A click without moving still
@@ -124,15 +122,14 @@ The icon, a white app window in front of a gray one, swapped by a white round ar
 
 ## Install
 
-Run `AppWindowManager-Setup.exe` from the latest release. It's one file that needs nothing else installed, not even
+Run `AppWindowManager-Setup.exe` from the [latest release](https://github.com/CociuDan/AppWindowManager/releases/latest). It's one file that needs nothing else installed, not even
 .NET. Windows asks for administrator permission once, as it opens. Its page asks where to install, with
 `C:\Program Files\AppWindowManager` filled in, or the folder it's already in. Picking a folder with **Browse…**
 installs into a `AppWindowManager` folder inside it. **Install** shows its progress page while it copies the app,
 adds Start menu shortcuts for the app and its uninstaller and an entry in **Installed apps**, and sets up the updater,
 then opens the app, without administrator rights. It's installed for everyone on the PC; each person keeps their own order. Running a
-newer installer over it replaces it, closing the app first. The repository is private, so the download only works
-while signed in to GitHub. The installer isn't signed, so SmartScreen may warn: choose **More info**, then
-**Run anyway**.
+newer installer over it replaces it, closing the app first. The installer isn't signed, so SmartScreen may warn:
+choose **More info**, then **Run anyway**.
 
 The install folder holds `app`, the app itself, `updater`, the updater service, `Uninstall.exe`, a copy of the
 installer, and the hidden `.update` folder, where the updater keeps the latest version's installer. Only
@@ -142,8 +139,7 @@ install, and says so.
 
 ## Updates
 
-As in BluetoothAudioManager. Programs in Program Files can only be changed with administrator rights, so a Windows
-service, **App Window Manager Updater** (`AppWindowManager.Updater`), does it. It starts with Windows and checks the
+Programs in Program Files can only be changed with administrator rights, so a Windows service, **App Window Manager Updater** (`AppWindowManager.Updater`), does it. It starts with Windows and checks the
 latest release when it starts and every 4 hours; to change how often, set `CheckEvery`, as hours:minutes:seconds
 such as `"04:00:00"` and at least 10 seconds, in `C:\ProgramData\AppWindowManager\updater.json`, which it reads
 before each wait. It downloads a new version's installer, the same `AppWindowManager-Setup.exe`, to the hidden
@@ -159,8 +155,7 @@ takes a few seconds longer. The saved order is kept, and the taskbar buttons sta
 **Skip this version** has the updater delete its files and not offer it again by itself, only after **Check for
 updates**; a newer version is offered as usual.
 
-In the tray menu, **Check for updates** checks straight away. As in BluetoothAudioManager's **Check now**, the menu
-stays open and the item is greyed out while it works, reading **Checking…**, then **Preparing for install…** while a
+In the tray menu, **Check for updates** checks straight away. The menu stays open and the item is greyed out while it works, reading **Checking…**, then **Preparing for install…** while a
 new version is downloaded and unpacked; a version the updater started preparing by itself shows the same way when the
 menu opens. When the item reads **Check for updates** again, the check is over: a new version shows as **Update
 ready**, finding none needs no notification, and only GitHub being unreachable gets one. **Check for updates
@@ -260,27 +255,13 @@ The **Build** workflow (`.github/workflows/build.yml`) runs only when started by
 "Build", "Run workflow". It builds and tests in Release mode, then:
 
 - picks the version: leave it empty to add 1 to the last `v*` tag (the first is 0.0.1), or enter one, such as 1.0.0,
-  to jump to it; later runs count up from there (`.github/scripts/Get-NextVersion.ps1`, the same as
-  BluetoothAudioManager's);
+  to jump to it; later runs count up from there (`.github/scripts/Get-NextVersion.ps1`);
 - publishes the app and the updater self-contained and zips them into the installer, stamping the version into all
-  three, with the update token built into the updater;
+  three;
 - tags the commit, such as `v0.0.3`, and creates a GitHub release with `AppWindowManager-Setup.exe`.
 
 The run's title shows the version it will take, from the `NEXT_VERSION` variable each run saves. That needs a
 `VARIABLES_TOKEN` secret: a fine-grained token for this repository with read and write access to Variables only.
 Without it the release is still made and the run only warns.
 
-The repository is private, so the updater downloads releases with a read-only GitHub token the pipeline builds in.
-It's never in the code, and the app doesn't carry it. To set it up:
-
-1. On GitHub, open **Settings**, **Developer settings**, **Personal access tokens**, **Fine-grained tokens**, then
-   **Generate new token**. Give it access to only this repository, with **Contents** set to **Read-only**, and copy it.
-2. In this repository, open **Settings**, **Secrets and variables**, **Actions**, then **New repository secret**. Name
-   it `UPDATE_TOKEN` and paste the token.
-
-The Build workflow stops if the secret is missing. Don't give `UPDATE_TOKEN` the Variables permission, nor
-`VARIABLES_TOKEN` Contents: `UPDATE_TOKEN` is built into the updater on every PC, and anyone with the installed app
-could take it out and read this repository, though not change it. Before it expires, make a new one, replace the
-secret and run Build: installed copies download that update with the old token and get the new one with it. A copy
-that stays offline until the old token expires has to be installed again by hand. `tools/Build-Setup.ps1` takes the
-token as `-UpdateToken`; without it, its installer works but can't update.
+The updater reads releases from this public repository without signing in.

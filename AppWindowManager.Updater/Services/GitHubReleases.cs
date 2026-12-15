@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using AppWindowManager.Shared;
@@ -7,12 +6,11 @@ using AppWindowManager.Updater.Models;
 
 namespace AppWindowManager.Updater.Services;
 
-/// <summary>Reads the repository's latest release and downloads its installer, using the token the pipeline built in.</summary>
+/// <summary>Reads the public repository's latest release and downloads its installer, needing no sign-in.</summary>
 public sealed class GitHubReleases : IDisposable
 {
     private const string ApiUrl = "https://api.github.com/repos/CociuDan/AppWindowManager";
     private const string LatestReleaseUrl = "https://api.github.com/repos/CociuDan/AppWindowManager/releases/latest";
-    private const string TokenKey = "UpdateToken";
     private const string DigestPrefix = "sha256:";
     private const string CompareNotesPrefix = "**Full Changelog**:";
     private const string ComparePathPrefix = "/CociuDan/AppWindowManager/compare/";
@@ -23,10 +21,6 @@ public sealed class GitHubReleases : IDisposable
     {
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("AppWindowManager-Updater");
         _http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
-
-        // The repository is private, so its releases need the token. Builds made elsewhere have none.
-        if (ReadToken() is { } token)
-            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }
 
     /// <summary>
@@ -87,7 +81,7 @@ public sealed class GitHubReleases : IDisposable
         if (await MatchesAsync(path, setup.Sha256, cancel))
             return;
 
-        // Asked for through the API, as the repository is private. GitHub sends it from its file storage.
+        // Asked for through the API, which sends it from GitHub's file storage.
         var partial = path + ".partial";
         using (var request = new HttpRequestMessage(HttpMethod.Get, setup.Url))
         {
@@ -166,10 +160,6 @@ public sealed class GitHubReleases : IDisposable
         return !baseRef.Contains('/') && !headRef.Contains('/');
     }
 
-    private static string? ReadToken() =>
-        typeof(GitHubReleases).Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(attribute => attribute.Key == TokenKey)?.Value;
 
     public void Dispose() => _http.Dispose();
 }
