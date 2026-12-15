@@ -31,6 +31,16 @@ internal sealed class TrayContext : ApplicationContext
     private bool _balloonIsUpdate; // whether clicking the notification showing installs the update
     private bool _installing;
 
+    // Check for updates, which says how far a check has got, as BluetoothAudioManager's Check now button does: the
+    // app has no window to show it in otherwise.
+    private const string CheckText = "Check for updates";
+    private const string CheckingText = "Checking…";
+    private const string PreparingText = "Preparing for install…";
+    private static readonly TimeSpan StageCheckEvery = TimeSpan.FromMilliseconds(500);
+    private ToolStripMenuItem? _checkItem;
+    private bool _checking;
+    private bool _keepMenuOpen;
+
     /// <param name="announce">Whether to say it's running, as when opened by hand rather than with Windows.</param>
     /// <param name="announceRequests">Set when it's opened again while running.</param>
     public TrayContext(bool announce, EventWaitHandle announceRequests)
@@ -62,7 +72,9 @@ internal sealed class TrayContext : ApplicationContext
         ToolStripMenuItem? automatic = null;
         if (_updater.CurrentVersion is { } version)
         {
-            menu.Items.Add("Check for updates", null, (_, _) => CheckForUpdates());
+            _checkItem = new ToolStripMenuItem(CheckText);
+            _checkItem.Click += (_, _) => CheckForUpdates();
+            menu.Items.Add(_checkItem);
             automatic = new ToolStripMenuItem("Check for updates automatically") { CheckOnClick = true };
             automatic.Click += async (_, _) => await SetAutomaticAsync(automatic);
             menu.Items.Add(automatic);
@@ -71,9 +83,17 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        // Clicking Check for updates leaves the menu open, so it shows how the check is going.
+        menu.ItemClicked += (_, e) => _keepMenuOpen = e.ClickedItem == _checkItem;
+        menu.Closing += (_, e) =>
+        {
+            if (_keepMenuOpen && e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true;
+            _keepMenuOpen = false;
+        };
         menu.Opening += async (_, _) =>
         {
             startWithWindows.Checked = Startup.IsEnabled;
+            FollowWorkInProgress();
             // It's for everyone on the PC, so another person may have changed it.
             if (automatic is not null && await _updater.IsAutomaticAsync() is { } on) automatic.Checked = on;
         };
@@ -129,7 +149,18 @@ internal sealed class TrayContext : ApplicationContext
 
     private async void CheckForUpdates()
     {
-        UpdateStatus status = await _updater.CheckNowAsync();
+        if (_checking) return;
+        _checking = true;
+        ShowStage(new UpdateStatus(UpdateState.None));
+
+        // The check answers once a new version is prepared for install, so meanwhile the item says how far it got.
+        Task<UpdateStatus> check = _updater.CheckNowAsync();
+        while (await Task.WhenAny(check, Task.Delay(StageCheckEvery)) != check)
+        {
+            ShowStage(await _updater.StatusNowAsync());
+        }
+        UpdateStatus status = await check;
+        FinishChecking();
 
         // A new version is announced as usual.
         switch (status.State)
@@ -141,6 +172,41 @@ internal sealed class TrayContext : ApplicationContext
                 ShowNotification("Couldn't check for updates", "Check your internet connection and try again later.");
                 break;
         }
+    }
+
+    // A version the updater started preparing by itself shows the same way when the menu opens, until it's ready.
+    private async void FollowWorkInProgress()
+    {
+        if (_checkItem is null || _checking) return;
+        UpdateStatus status = await _updater.StatusNowAsync();
+        if (status.State != UpdateState.Preparing || _checking) return;
+
+        _checking = true;
+        while (status.State == UpdateState.Preparing)
+        {
+            ShowStage(status);
+            await Task.Delay(StageCheckEvery);
+            status = await _updater.StatusNowAsync();
+        }
+        // Announced by the app's regular look at the updater, as it found it by itself.
+        FinishChecking();
+    }
+
+    private void ShowStage(UpdateStatus status)
+    {
+        if (_checkItem is null) return;
+        _checkItem.Text = status.State == UpdateState.Preparing ? PreparingText : CheckingText;
+        _checkItem.Enabled = false;
+    }
+
+    private void FinishChecking()
+    {
+        if (_checkItem is not null)
+        {
+            _checkItem.Text = CheckText;
+            _checkItem.Enabled = true;
+        }
+        _checking = false;
     }
 
     private async Task SetAutomaticAsync(ToolStripMenuItem item)

@@ -159,8 +159,11 @@ takes a few seconds longer. The saved order is kept, and the taskbar buttons sta
 **Skip this version** has the updater delete its files and not offer it again by itself, only after **Check for
 updates**; a newer version is offered as usual.
 
-In the tray menu, **Check for updates** checks straight away and says if there's nothing new or GitHub can't be
-reached, and **Check for updates automatically** turns the updater's own checking off or on, for everyone on the PC,
+In the tray menu, **Check for updates** checks straight away. As in BluetoothAudioManager's **Check now**, the menu
+stays open and the item is greyed out while it works, reading **Checking…**, then **Preparing for install…** while a
+new version is downloaded and unpacked; a version the updater started preparing by itself shows the same way when the
+menu opens. Then it says if there's nothing new or GitHub can't be reached, and **Check for updates automatically**
+turns the updater's own checking off or on, for everyone on the PC,
 as there's one updater. An update only installs when someone chooses it. A version that fails to install isn't offered
 again until a newer one comes out. If someone else signed in has the app open, the update waits until they close it.
 Explorer keeps the app's taskbar DLL loaded for a moment after the app closes; the swap waits for it, and a DLL still

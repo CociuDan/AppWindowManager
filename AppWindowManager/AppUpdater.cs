@@ -64,6 +64,14 @@ internal sealed class AppUpdater : IDisposable
     }
 
     /// <summary>
+    /// Asks the updater how far it is right now, such as preparing a new version for install, without waiting for it.
+    /// A build that wasn't installed has nothing to ask.
+    /// </summary>
+    public async Task<UpdateStatus> StatusNowAsync() => IsInstalled
+        ? UpdaterPipe.Parse(await UpdaterPipe.SendAsync(UpdaterPipe.StatusCommand, QuickTimeout))
+        : new UpdateStatus(UpdateState.None);
+
+    /// <summary>
     /// Dismisses the ready version: the updater deletes its files and doesn't offer it again by itself.
     /// Returns whether the updater did it. If not, the version is announced again, as it's still there.
     /// </summary>
