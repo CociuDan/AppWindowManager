@@ -770,6 +770,60 @@ namespace TaskbarLists
         return OrderText(group);
     }
 
+    std::wstring Preview(HWND taskList, HWND anyWindow)
+    {
+        Group hint;
+        const wchar_t* problem = nullptr;
+        if (!FindGroup(taskList, anyWindow, hint, problem)) return std::wstring(L"error=") + problem;
+
+        HWND preview = FindWindowExW(nullptr, nullptr, L"TaskListThumbnailWnd", nullptr);
+        if (!preview || !IsWindowVisible(preview)) return L"preview=closed";
+        const wchar_t* where = nullptr;
+        uintptr_t previewObject = ObjectOf(preview, where);
+        if (previewObject == 0) return L"error=preview unreadable";
+
+        // A list in the preview's object whose entries each lead to a different window, through a task item at the same
+        // offset; it counts once those task items are exactly the first window's group's, so a list that leads to
+        // windows by chance doesn't.
+        for (size_t e = 0; e < ThumbnailWindowSpan; e += sizeof(uintptr_t))
+        {
+            uintptr_t pointer = 0;
+            Memory::Dpa dpa{};
+            if (!Memory::ReadPointer(reinterpret_cast<void*>(previewObject), e, pointer)) continue;
+            if (!Memory::ReadDpa(pointer, MaxButtons, dpa) || dpa.count < 2) continue;
+
+            for (size_t f = 0; f < ThumbnailSpan; f += sizeof(uintptr_t))
+            {
+                std::vector<HWND> windows;
+                for (int i = 0; i < dpa.count; i++)
+                {
+                    uintptr_t taskItem = 0;
+                    if (!Memory::ReadPointer(dpa.items[i], f, taskItem)) break;
+                    HWND window = WindowOf(taskItem, hint.path.windowOffset);
+                    if (!window) break;
+                    bool again = false;
+                    for (HWND seen : windows) again = again || seen == window;
+                    if (again) break;
+                    windows.push_back(window);
+                }
+                if (windows.size() != static_cast<size_t>(dpa.count)) continue;
+
+                Group group;
+                if (!FindGroup(taskList, windows[0], group, problem) || !HoldsExactly(dpa, f, group.taskItems)) continue;
+
+                std::wstring text = L"preview=";
+                wchar_t one[24];
+                for (size_t i = 0; i < windows.size(); i++)
+                {
+                    swprintf_s(one, L"%s%llX", i ? L"," : L"", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(windows[i])));
+                    text += one;
+                }
+                return text;
+            }
+        }
+        return L"preview=unknown";
+    }
+
     void StopAnimations()
     {
         // Run as the DLL is unloaded, so only puts the fields back: the preview's windows are left as they are.

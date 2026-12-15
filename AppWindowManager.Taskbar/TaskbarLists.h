@@ -33,6 +33,10 @@ namespace TaskbarLists
     // The windows of the window's group, in the order of its buttons and thumbnails: "order=" and their handles.
     std::wstring Order(HWND taskList, HWND window);
 
+    // The windows the open preview shows, in its order: "preview=" and their handles. `anyWindow` is any window with a
+    // button, for where task items keep their windows. Its thumbnails count only when they're exactly one group's.
+    std::wstring Preview(HWND taskList, HWND anyWindow);
+
     // Puts sliding thumbnails in their places at once, before the DLL is unloaded.
     void StopAnimations();
 }

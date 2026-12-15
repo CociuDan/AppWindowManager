@@ -94,6 +94,9 @@ public class LiveDragProbe(ITestOutputHelper output)
             Pump(1500);
             Rectangle strip = Taskbar.OpenPreview() ?? throw new InvalidOperationException("no preview");
             output.WriteLine("preview: " + strip);
+            // Asked with another app's window, as the DLL must find the preview's windows whichever button it's of.
+            IntPtr other = layout.SavedOrder.First(w => !group.Windows.Contains(w));
+            output.WriteLine("explorer's preview: " + Show(hook.Preview(other, TimeSpan.FromSeconds(1)) ?? []));
             int slot = strip.Width / group.Windows.Count, y = strip.Top + strip.Height / 2;
             Point Slot(int i) => new(strip.Left + slot * i + slot / 2, y);
             Shot("drag0.png");

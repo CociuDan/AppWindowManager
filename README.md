@@ -68,7 +68,9 @@ updater service.
   another, the app asks the DLL to move its window, and the DLL changes the order in the taskbar's own lists: the
   app's windows, its buttons, and the open preview's thumbnails, whose places and live images (DWM thumbnails) stay
   with the slots, and slide to their new places. No button leaves the taskbar, so the preview stays open and nothing
-  flickers. The app reads which thumbnail is which window from the DLL too, so it goes by what Explorer shows; should
+  flickers. The app reads which thumbnail is which window from the DLL too, so it goes by what Explorer shows: as a
+  thumbnail is pressed, the DLL says whose windows the open preview shows and in what order, so with two apps that
+  have as many windows open, such as Brave and VS Code, dragging one's thumbnails never moves the other's. Should
   the DLL fail to make a move, letting go puts the buttons back in the order shown instead. While dragging, the
   DLL keeps the mouse from the preview, so it doesn't start Windows' Peek. The DLL finds those lists anew each time,
   by following pointers from the taskbar until it reaches the window, rather than from a table of offsets for each

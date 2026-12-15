@@ -22,6 +22,9 @@ internal sealed class TaskbarDrag : IDisposable
 {
     private static readonly Color Accent = Color.FromArgb(0x60, 0xCD, 0xFF);
 
+    // How long a press on a thumbnail waits for Explorer to say whose thumbnails they are. The mouse waits meanwhile.
+    private static readonly TimeSpan PreviewWait = TimeSpan.FromMilliseconds(150);
+
     private readonly Func<TaskbarLayout> _layout;
     private readonly Action _pressed;
     private readonly Action<IReadOnlyList<IntPtr>, bool> _dropped;
@@ -91,6 +94,26 @@ internal sealed class TaskbarDrag : IDisposable
         _overlay.Dispose();
     }
 
+    /// <summary>
+    /// The preview's thumbnails as Explorer has them, through the DLL: whose they are and in what order. Better than the
+    /// layout's guess, which goes by the button the pointer was last over, as last read: two apps with as many windows,
+    /// or buttons that moved since, could have it take one app's preview for another's, and drag the wrong windows.
+    /// Null without the DLL, or when it can't say in time.
+    /// </summary>
+    private ThumbnailStrip? ShownStrip(TaskbarLayout layout, Rectangle bounds)
+    {
+        if (_explorer() is not { } explorer) return null;
+        IntPtr any = _hovered?.Windows.FirstOrDefault() ?? layout.SavedOrder.FirstOrDefault();
+        if (any == IntPtr.Zero) return null;
+        if (explorer.Preview(any, PreviewWait) is not { Count: >= 2 } shown) return null;
+
+        // The button only names the preview, for the picture of it shown should the DLL fail to move a thumbnail.
+        TaskbarButton button = layout.Groups.FirstOrDefault(g => g.Windows.Intersect(shown).Any())?.Button
+            ?? _hovered?.Button
+            ?? new TaskbarButton(string.Empty, 0, Rectangle.Empty, bounds.Width >= bounds.Height);
+        return new ThumbnailStrip(new ButtonGroup(button, shown), bounds);
+    }
+
     /// <summary>For tests that drag with made-up input: the app itself never sets it, as its replayed clicks are injected too.</summary>
     internal static bool AcceptInjected { get; set; }
 
@@ -130,7 +153,7 @@ internal sealed class TaskbarDrag : IDisposable
                 // A thumbnail in the preview of a combined button.
                 if (ThumbnailsAt(point) is { } previewBounds)
                 {
-                    ThumbnailStrip? strip = layout.Strip(previewBounds, _hovered);
+                    ThumbnailStrip? strip = ShownStrip(layout, previewBounds) ?? layout.Strip(previewBounds, _hovered);
                     IntPtr thumbnail = strip?.WindowAt(point) ?? IntPtr.Zero;
                     if (thumbnail == IntPtr.Zero) return false;
                     _thumbnail = new ThumbnailDrag(strip!, thumbnail);

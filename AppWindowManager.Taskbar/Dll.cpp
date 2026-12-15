@@ -11,6 +11,7 @@ namespace
     UINT g_move = 0;
     UINT g_drag = 0;
     UINT g_order = 0;
+    UINT g_preview = 0;
     HWND g_replyTo = nullptr; // the app's window, from Connect
     ULONGLONG g_dragSince = 0; // when a drag began, or 0
 
@@ -65,6 +66,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
         g_move = RegisterWindowMessageW(AWM_MESSAGE_MOVE);
         g_drag = RegisterWindowMessageW(AWM_MESSAGE_DRAG);
         g_order = RegisterWindowMessageW(AWM_MESSAGE_ORDER);
+        g_preview = RegisterWindowMessageW(AWM_MESSAGE_PREVIEW);
     }
     else if (reason == DLL_PROCESS_DETACH)
     {
@@ -90,11 +92,15 @@ extern "C" LRESULT CALLBACK GetMsgProc(int code, WPARAM wParam, LPARAM lParam)
             return CallNextHookEx(nullptr, code, wParam, lParam);
         }
 
-        if (kind != 0 && (kind == g_describe || kind == g_connect || kind == g_move || kind == g_drag || kind == g_order)
+        if (kind != 0 && (kind == g_describe || kind == g_connect || kind == g_move || kind == g_drag || kind == g_order
+                || kind == g_preview)
             && IsTaskList(message->hwnd))
         {
             message->message = WM_NULL;
-            if (kind == g_order)
+            if (kind == g_preview)
+                Reply(reinterpret_cast<HWND>(message->wParam), AWM_REPLY_PREVIEW,
+                    TaskbarLists::Preview(message->hwnd, reinterpret_cast<HWND>(message->lParam)));
+            else if (kind == g_order)
                 Reply(reinterpret_cast<HWND>(message->wParam), AWM_REPLY_ORDER,
                     TaskbarLists::Order(message->hwnd, reinterpret_cast<HWND>(message->lParam)));
             else if (kind == g_drag)

@@ -173,7 +173,9 @@ internal sealed class TaskbarLayout
     /// <summary>
     /// The combined buttons, each with its app's windows. A combined button's name is its app's ("Brave - 3 running
     /// windows"), not a window's, so its windows are the app's that number of windows; when two apps have as many, the
-    /// one whose name (the end of its windows' titles, like "Visual Studio Code") is in the button's.
+    /// one whose name (the end of its windows' titles, like "Visual Studio Code") is in the button's. An app whose
+    /// windows' titles all name it is never taken for a button that names another, even as the only one with that many
+    /// windows: a Brave window not known yet would otherwise give Brave's button VS Code's 3 windows.
     /// </summary>
     private static List<ButtonGroup> FindGroups(
         IReadOnlyList<AppWindow> windows, IReadOnlyList<TaskbarButton> buttons, Func<AppWindow, string> groupOf)
@@ -187,7 +189,9 @@ internal sealed class TaskbarLayout
             int count = HiddenRun(buttons, i);
             if (count < 2) continue;
 
-            var candidates = Enumerable.Range(0, apps.Count).Where(a => !taken.Contains(a) && apps[a].Count == count).ToList();
+            var candidates = Enumerable.Range(0, apps.Count).Where(a => !taken.Contains(a) && apps[a].Count == count
+                && (NameOf(apps[a]) is not { } name || buttons[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase)
+                    || !apps[a].All(w => w.Title.EndsWith(" - " + name, StringComparison.Ordinal)))).ToList();
             if (candidates.Count > 1)
             {
                 var named = candidates.Where(a => NameOf(apps[a]) is { } name && buttons[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();

@@ -17,12 +17,14 @@ internal sealed class TaskbarHook : IDisposable
     private const nuint ReplyDescribe = 0x41574D01;
     private const nuint ReplyMove = 0x41574D02;
     private const nuint ReplyOrder = 0x41574D03;
+    private const nuint ReplyPreview = 0x41574D04;
 
     private static readonly uint DescribeMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Describe");
     private static readonly uint ConnectMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Connect");
     private static readonly uint MoveMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Move");
     private static readonly uint DragMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Drag");
     private static readonly uint OrderMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Order");
+    private static readonly uint PreviewMessage = RegisterWindowMessage("AppWindowManager.Taskbar.Preview");
     private readonly object _asking = new(); // one question at a time, as answers aren't told apart but by kind
 
     private readonly IntPtr _module;
@@ -114,13 +116,28 @@ internal sealed class TaskbarHook : IDisposable
         return text is not null && text.StartsWith("order=", StringComparison.Ordinal) ? ParseOrder(text) : null;
     }
 
-    /// <summary>The order in a "key=value" answer's "order=" line, or null when there's none.</summary>
-    public static IReadOnlyList<IntPtr>? ParseOrder(string text)
+    /// <summary>
+    /// The windows the open thumbnail preview shows, in its order, whichever button it's of; null when none is open or
+    /// the DLL couldn't say in time. <paramref name="anyWindow"/> is any window with a taskbar button. Gives up at once
+    /// when another question is waiting for its answer, as it's asked from the mouse hook, which mustn't keep the mouse
+    /// waiting.
+    /// </summary>
+    public IReadOnlyList<IntPtr>? Preview(IntPtr anyWindow, TimeSpan timeout)
     {
-        string? line = text.Split('\n').FirstOrDefault(l => l.StartsWith("order=", StringComparison.Ordinal));
-        if (line is null || line.Length == "order=".Length) return null;
+        string? text = Ask(PreviewMessage, ReplyPreview, anyWindow, timeout, wait: false);
+        return text is not null ? ParseOrder(text, "preview=") : null;
+    }
+
+    /// <summary>The order in a "key=value" answer's "order=" line, or null when there's none.</summary>
+    public static IReadOnlyList<IntPtr>? ParseOrder(string text) => ParseOrder(text, "order=");
+
+    // The windows in the answer's line starting with the key, or null when there's none or it isn't a list of windows.
+    private static IReadOnlyList<IntPtr>? ParseOrder(string text, string key)
+    {
+        string? line = text.Split('\n').FirstOrDefault(l => l.StartsWith(key, StringComparison.Ordinal));
+        if (line is null || line.Length == key.Length) return null;
         var order = new List<IntPtr>();
-        foreach (string hex in line["order=".Length..].Split(','))
+        foreach (string hex in line[key.Length..].Split(','))
         {
             if (!long.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out long handle)) return null;
             order.Add(new IntPtr(handle));
@@ -128,10 +145,13 @@ internal sealed class TaskbarHook : IDisposable
         return order;
     }
 
-    private string? Ask(uint message, nuint reply, IntPtr window, TimeSpan timeout)
+    /// <param name="wait">Whether to wait for a question being asked from another thread to be answered first.</param>
+    private string? Ask(uint message, nuint reply, IntPtr window, TimeSpan timeout, bool wait = true)
     {
         bool own = _replies.IsOwnThread;
-        lock (_asking)
+        if (!wait && !Monitor.TryEnter(_asking)) return null;
+        if (wait) Monitor.Enter(_asking);
+        try
         {
             _replies.Take(reply);
             if (!PostMessage(_taskList, message, _replies.Handle, window)) return null;
@@ -143,6 +163,10 @@ internal sealed class TaskbarHook : IDisposable
                 Thread.Sleep(own ? 10 : 2);
             }
             return null;
+        }
+        finally
+        {
+            Monitor.Exit(_asking);
         }
     }
 

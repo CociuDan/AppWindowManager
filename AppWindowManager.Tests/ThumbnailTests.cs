@@ -32,6 +32,24 @@ public class ThumbnailTests
     private static int[] Handles(IEnumerable<IntPtr> handles) => handles.Select(h => (int)h).ToArray();
 
     [Fact]
+    public void AButtonIsNeverGivenAnotherAppsWindows()
+    {
+        // Brave's 3 windows aren't known, and VS Code has as many: its windows all say they're VS Code's, so they
+        // aren't taken for Brave's.
+        TaskbarButton[] buttons =
+        [
+            Visible("Dan - Brave - 3 running windows", 0), Hidden("Dan - Brave - 3 running windows", 0),
+            Hidden("Dan - Brave - 3 running windows", 0), Hidden("Dan - Brave - 3 running windows", 0),
+            .. Buttons,
+        ];
+
+        TaskbarLayout layout = TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], buttons);
+
+        Assert.Equal(["Notepad - 2 running windows", "Visual Studio Code - 3 running windows"], layout.Groups.Select(g => g.Button.Name));
+        Assert.Equal([1, 2, 3], Handles(layout.Groups[1].Windows));
+    }
+
+    [Fact]
     public void ADroppedOrderIsTakenStraightAway()
     {
         TaskbarLayout layout = Layout().WithOrder([new IntPtr(3), new IntPtr(4), new IntPtr(1), new IntPtr(6), new IntPtr(5), new IntPtr(2)]);
