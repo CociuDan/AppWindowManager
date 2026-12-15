@@ -48,15 +48,16 @@ internal sealed class ThumbnailOverlay : Form
 
     private bool Horizontal => _drag!.Strip.Bounds.Width >= _drag.Strip.Bounds.Height;
 
-    private int Along(Point point) => Horizontal ? point.X : point.Y;
-
     /// <summary>Takes the picture of the thumbnails and lays it over them.</summary>
     public void Begin(ThumbnailDrag drag, Point grabbed)
     {
         Rectangle bounds = drag.Strip.Bounds;
         _picture?.Dispose();
         _picture = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
-        using (Graphics g = Graphics.FromImage(_picture)) g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+        using (var g = Graphics.FromImage(_picture))
+        {
+            g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+        }
 
         _drag = drag;
         _grabbedAt = _pointerAt = Along(grabbed);
@@ -69,7 +70,8 @@ internal sealed class ThumbnailOverlay : Form
     /// <summary>The pointer moved: redraws with the thumbnails in the order shown now.</summary>
     public void MoveTo(Point point)
     {
-        if (_drag is null) return;
+        if (_drag is null)
+            return;
         _pointerAt = Along(point);
         Invalidate();
     }
@@ -84,19 +86,24 @@ internal sealed class ThumbnailOverlay : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        if (_drag is null || _picture is null) return;
+        if (_drag is null || _picture is null)
+            return;
         Graphics g = e.Graphics;
         Rectangle strip = _drag.Strip.Bounds;
         IReadOnlyList<IntPtr> original = _drag.Strip.Group.Windows;
 
         // The preview's own background, from a corner of the picture, under everything.
-        using (var background = new SolidBrush(_picture.GetPixel(1, 1))) g.FillRectangle(background, ClientRectangle);
+        using (var background = new SolidBrush(_picture.GetPixel(1, 1)))
+        {
+            g.FillRectangle(background, ClientRectangle);
+        }
 
         // Each other thumbnail, cut from its place in the picture, drawn in its place now.
-        for (int slot = 0; slot < _drag.Live.Count; slot++)
+        for (var slot = 0; slot < _drag.Live.Count; slot++)
         {
-            IntPtr window = _drag.Live[slot];
-            if (window == _drag.Dragged) continue;
+            var window = _drag.Live[slot];
+            if (window == _drag.Dragged)
+                continue;
             Rectangle from = Local(_drag.Strip.SlotBounds(IndexOf(original, window)), strip);
             Rectangle to = Local(_drag.Strip.SlotBounds(slot), strip);
             g.DrawImage(_picture, to, from, GraphicsUnit.Pixel);
@@ -106,14 +113,18 @@ internal sealed class ThumbnailOverlay : Form
         Rectangle place = Local(_drag.DraggedBounds, strip);
         place.Inflate(-6, -6);
         using (var pen = new Pen(Color.FromArgb(160, Accent), 2) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+        {
             g.DrawRectangle(pen, place);
+        }
 
         // The dragged one, following the pointer along the strip, a little see-through.
         Rectangle source = Local(_drag.Strip.SlotBounds(IndexOf(original, _drag.Dragged)), strip);
         Rectangle moving = source;
-        int offset = _pointerAt - _grabbedAt;
-        if (Horizontal) moving.X = Math.Clamp(moving.X + offset, 0, strip.Width - moving.Width);
-        else moving.Y = Math.Clamp(moving.Y + offset, 0, strip.Height - moving.Height);
+        var offset = _pointerAt - _grabbedAt;
+        if (Horizontal)
+            moving.X = Math.Clamp(moving.X + offset, 0, strip.Width - moving.Width);
+        else
+            moving.Y = Math.Clamp(moving.Y + offset, 0, strip.Height - moving.Height);
         using var attributes = new ImageAttributes();
         attributes.SetColorMatrix(new ColorMatrix { Matrix33 = 0.85f });
         g.DrawImage(_picture, moving, source.X, source.Y, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
@@ -123,9 +134,16 @@ internal sealed class ThumbnailOverlay : Form
         g.DrawRectangle(border, edge);
     }
 
+    private int Along(Point point) => Horizontal ? point.X : point.Y;
+
     private static int IndexOf(IReadOnlyList<IntPtr> list, IntPtr item)
     {
-        for (int i = 0; i < list.Count; i++) if (list[i] == item) return i;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] == item)
+                return i;
+        }
+
         return -1;
     }
 
@@ -134,7 +152,8 @@ internal sealed class ThumbnailOverlay : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _picture?.Dispose();
+        if (disposing)
+            _picture?.Dispose();
         base.Dispose(disposing);
     }
 }

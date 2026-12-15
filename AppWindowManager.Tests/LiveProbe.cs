@@ -11,24 +11,15 @@ namespace AppWindowManager.Tests;
 /// </summary>
 public class LiveProbe(ITestOutputHelper output)
 {
-    [DllImport("user32.dll")] static extern bool GetCursorPos(out NativeMethods.POINT p);
-    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-
-    static void MoveTo(int x, int y)
-    {
-        var input = new NativeMethods.INPUT { type = 0, mouse = { flags = 0x8001,
-            dx = (int)Math.Round(x * 65535.0 / (GetSystemMetrics(0) - 1)), dy = (int)Math.Round(y * 65535.0 / (GetSystemMetrics(1) - 1)) } };
-        NativeMethods.SendInput(1, [input], Marshal.SizeOf<NativeMethods.INPUT>());
-    }
-
     [Fact]
     public void DescribeTaskbarLists()
     {
-        if (Environment.GetEnvironmentVariable("AWM_LIVE") != "1") return;
+        if (Environment.GetEnvironmentVariable("AWM_LIVE") != "1")
+            return;
 
         IReadOnlyList<AppWindow> windows = AppWindows.Enumerate();
         TaskbarLayout layout = TaskbarLayout.Build(windows, Taskbar.GetButtons(), w => NativeMethods.AppIdOf(w.Handle) ?? w.ExePath);
-        using TaskbarHook hook = TaskbarHook.TryStart(out string? problem) ?? throw new InvalidOperationException(problem);
+        using var hook = TaskbarHook.TryStart(out var problem) ?? throw new InvalidOperationException(problem);
 
         foreach (ButtonGroup group in layout.Groups)
         {
@@ -41,11 +32,25 @@ public class LiveProbe(ITestOutputHelper output)
         try
         {
             var at = new Point(first.Button.Bounds.Left + first.Button.Bounds.Width / 2, first.Button.Bounds.Top + first.Button.Bounds.Height / 2);
-            for (int i = 10; i >= 0; i--) { MoveTo(at.X - i * 2, at.Y - i); Thread.Sleep(20); }
+            for (var i = 10; i >= 0; i--)
+            {
+                MoveTo(at.X - i * 2, at.Y - i);
+                Thread.Sleep(20);
+            }
             Thread.Sleep(1500);
             output.WriteLine($"=== {first.Button.Name}, preview open: {Taskbar.OpenPreview()}");
             output.WriteLine(hook.Describe(first.Windows[0], TimeSpan.FromSeconds(10)) ?? "(no answer)");
         }
         finally { MoveTo(old.X, old.Y); }
+    }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out NativeMethods.POINT p);
+
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+
+    static void MoveTo(int x, int y)
+    {
+        var input = new NativeMethods.INPUT { type = 0, mouse = { flags = 0x8001,
+            dx = (int)Math.Round(x * 65535.0 / (GetSystemMetrics(0) - 1)), dy = (int)Math.Round(y * 65535.0 / (GetSystemMetrics(1) - 1)) } };
+        NativeMethods.SendInput(1, [input], Marshal.SizeOf<NativeMethods.INPUT>());
     }
 }

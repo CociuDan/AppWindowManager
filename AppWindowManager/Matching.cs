@@ -17,8 +17,9 @@ internal static class Matching
         {
             foreach (Entry entry in candidates)
             {
-                double score = Score(window, entry);
-                if (score > 0) pairs.Add((window.Handle, entry.Id, score));
+                var score = Score(window, entry);
+                if (score > 0)
+                    pairs.Add((window.Handle, entry.Id, score));
             }
         }
 
@@ -27,37 +28,42 @@ internal static class Matching
         var usedEntries = new HashSet<string>();
         foreach (var pair in pairs.OrderByDescending(p => p.Score))
         {
-            if (result.ContainsKey(pair.Window) || usedEntries.Contains(pair.Entry)) continue;
+            if (result.ContainsKey(pair.Window) || usedEntries.Contains(pair.Entry))
+                continue;
             result[pair.Window] = pair.Entry;
             usedEntries.Add(pair.Entry);
         }
         return result;
     }
 
+    /// <summary>How well the title fits the slot's: 1 for the same title, otherwise <see cref="WordSimilarity"/>.</summary>
+    public static double TitleStrength(string title, Entry entry) =>
+        title == entry.Title ? 1 : WordSimilarity(title, entry.Title);
+
+    /// <summary>A title at least this similar to a slot's counts as that slot's window, not just another of its app's.</summary>
+    public const double StrongTitle = 0.5;
+
     /// <summary>How well a window fits an entry; 0 when it can't be that entry (another app).</summary>
     internal static double Score(AppWindow window, Entry entry)
     {
-        if (!string.Equals(window.ExePath, entry.ExePath, StringComparison.OrdinalIgnoreCase)) return 0;
+        if (!string.Equals(window.ExePath, entry.ExePath, StringComparison.OrdinalIgnoreCase))
+            return 0;
 
-        double score = 200;
-        if (window.ClassName == entry.ClassName) score += 100;
+        var score = 200.0;
+        if (window.ClassName == entry.ClassName)
+            score += 100;
 
-        if (window.Title == entry.Title) score += 1000;
-        else score += 600 * WordSimilarity(window.Title, entry.Title);
+        if (window.Title == entry.Title)
+            score += 1000;
+        else
+            score += 600 * WordSimilarity(window.Title, entry.Title);
 
-        int distance = Math.Abs(window.Left - entry.Left) + Math.Abs(window.Top - entry.Top) +
+        var distance = Math.Abs(window.Left - entry.Left) + Math.Abs(window.Top - entry.Top) +
                        Math.Abs(window.Width - entry.Width) + Math.Abs(window.Height - entry.Height);
         score += Math.Max(0, 400 - distance) / 4.0; // up to 100
 
         return score;
     }
-
-    /// <summary>A title at least this similar to a slot's counts as that slot's window, not just another of its app's.</summary>
-    public const double StrongTitle = 0.5;
-
-    /// <summary>How well the title fits the slot's: 1 for the same title, otherwise <see cref="WordSimilarity"/>.</summary>
-    public static double TitleStrength(string title, Entry entry) =>
-        title == entry.Title ? 1 : WordSimilarity(title, entry.Title);
 
     /// <summary>
     /// How alike two window titles are, from 0 to 1: the share of words they have in common (Jaccard), comparing what
@@ -67,10 +73,11 @@ internal static class Matching
     /// </summary>
     internal static double WordSimilarity(string a, string b)
     {
-        string? appName = AppNameOf(a) ?? AppNameOf(b);
+        var appName = AppNameOf(a) ?? AppNameOf(b);
         HashSet<string> wordsA = Words(Core(a, appName)), wordsB = Words(Core(b, appName));
-        if (wordsA.Count == 0 || wordsB.Count == 0) return 0;
-        int shared = wordsA.Count(wordsB.Contains);
+        if (wordsA.Count == 0 || wordsB.Count == 0)
+            return 0;
+        var shared = wordsA.Count(wordsB.Contains);
         return (double)shared / (wordsA.Count + wordsB.Count - shared);
     }
 
@@ -81,20 +88,23 @@ internal static class Matching
     /// <summary>The last part of a title such as "Report.docx - Word": by Windows' convention, the app's name.</summary>
     private static string? AppNameOf(string title)
     {
-        string[] parts = Markers.Replace(title, "").Split(Separators, StringSplitOptions.TrimEntries);
+        var parts = Markers.Replace(title, "").Split(Separators, StringSplitOptions.TrimEntries);
         return parts.Length >= 2 && parts[^1].Length > 0 ? parts[^1] : null;
     }
 
     /// <summary>The title without markers and without the app's name, at the end or as the whole title.</summary>
     private static string Core(string title, string? appName)
     {
-        string text = Markers.Replace(title, "").Trim();
-        if (appName is null) return text;
-        if (text.Equals(appName, StringComparison.OrdinalIgnoreCase)) return "";
-        foreach (string separator in Separators)
+        var text = Markers.Replace(title, "").Trim();
+        if (appName is null)
+            return text;
+        if (text.Equals(appName, StringComparison.OrdinalIgnoreCase))
+            return "";
+        foreach (var separator in Separators)
         {
-            string tail = separator + appName;
-            if (text.EndsWith(tail, StringComparison.OrdinalIgnoreCase)) return text[..^tail.Length];
+            var tail = separator + appName;
+            if (text.EndsWith(tail, StringComparison.OrdinalIgnoreCase))
+                return text[..^tail.Length];
         }
         return text;
     }

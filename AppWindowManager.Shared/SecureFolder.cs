@@ -29,12 +29,8 @@ public static class SecureFolder
 
         var directory = new DirectoryInfo(path);
         if (directory.Exists)
-        {
             directory.SetAccessControl(security);
-        }
         else
-        {
             directory.Create(security);
-        }
     }
 }

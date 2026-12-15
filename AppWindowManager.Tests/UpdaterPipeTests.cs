@@ -15,9 +15,7 @@ public class UpdaterPipeTests
                      new UpdateStatus(UpdateState.None),
                      new UpdateStatus(UpdateState.Failed),
                  })
-        {
             Assert.Equal(status, UpdaterPipe.Parse(UpdaterPipe.Format(status)));
-        }
     }
 
     [Fact]

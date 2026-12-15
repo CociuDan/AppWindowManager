@@ -14,9 +14,7 @@ internal static class UpdatePreparation
     public static void Run()
     {
         if (InstallLayout.InstallFolder is not { } installFolder)
-        {
             return;
-        }
 
         var staged = InstallLayout.StagedFolder(installFolder);
         try

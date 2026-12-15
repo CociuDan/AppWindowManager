@@ -43,29 +43,29 @@ internal sealed class TaskbarHook : IDisposable
     public static TaskbarHook? TryStart(out string? problem)
     {
         problem = null;
-        string path = Path.Combine(AppContext.BaseDirectory, DllName);
+        var path = Path.Combine(AppContext.BaseDirectory, DllName);
         if (!File.Exists(path))
         {
             problem = $"{DllName} isn't next to the app";
             return null;
         }
 
-        IntPtr taskList = FindTaskList();
-        uint thread = taskList == IntPtr.Zero ? 0 : GetWindowThreadProcessId(taskList, out _);
+        var taskList = FindTaskList();
+        var thread = taskList == IntPtr.Zero ? 0 : GetWindowThreadProcessId(taskList, out _);
         if (thread == 0)
         {
             problem = "the taskbar wasn't found";
             return null;
         }
 
-        IntPtr module = LoadLibrary(path);
+        var module = LoadLibrary(path);
         if (module == IntPtr.Zero)
         {
             problem = $"{DllName} didn't load (error {Marshal.GetLastWin32Error()})";
             return null;
         }
-        IntPtr proc = GetProcAddress(module, "GetMsgProc");
-        IntPtr hook = proc == IntPtr.Zero ? IntPtr.Zero : SetWindowsHookEx(WH_GETMESSAGE, proc, module, thread);
+        var proc = GetProcAddress(module, "GetMsgProc");
+        var hook = proc == IntPtr.Zero ? IntPtr.Zero : SetWindowsHookEx(WH_GETMESSAGE, proc, module, thread);
         if (hook == IntPtr.Zero)
         {
             problem = $"the taskbar couldn't be hooked (error {Marshal.GetLastWin32Error()})";
@@ -112,7 +112,7 @@ internal sealed class TaskbarHook : IDisposable
     /// </summary>
     public IReadOnlyList<IntPtr>? Order(IntPtr window, TimeSpan timeout)
     {
-        string? text = Ask(OrderMessage, ReplyOrder, window, timeout);
+        var text = Ask(OrderMessage, ReplyOrder, window, timeout);
         return text is not null && text.StartsWith("order=", StringComparison.Ordinal) ? ParseOrder(text) : null;
     }
 
@@ -124,7 +124,7 @@ internal sealed class TaskbarHook : IDisposable
     /// </summary>
     public IReadOnlyList<IntPtr>? Preview(IntPtr anyWindow, TimeSpan timeout)
     {
-        string? text = Ask(PreviewMessage, ReplyPreview, anyWindow, timeout, wait: false);
+        var text = Ask(PreviewMessage, ReplyPreview, anyWindow, timeout, wait: false);
         return text is not null ? ParseOrder(text, "preview=") : null;
     }
 
@@ -134,12 +134,14 @@ internal sealed class TaskbarHook : IDisposable
     // The windows in the answer's line starting with the key, or null when there's none or it isn't a list of windows.
     private static IReadOnlyList<IntPtr>? ParseOrder(string text, string key)
     {
-        string? line = text.Split('\n').FirstOrDefault(l => l.StartsWith(key, StringComparison.Ordinal));
-        if (line is null || line.Length == key.Length) return null;
+        var line = text.Split('\n').FirstOrDefault(l => l.StartsWith(key, StringComparison.Ordinal));
+        if (line is null || line.Length == key.Length)
+            return null;
         var order = new List<IntPtr>();
-        foreach (string hex in line[key.Length..].Split(','))
+        foreach (var hex in line[key.Length..].Split(','))
         {
-            if (!long.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out long handle)) return null;
+            if (!long.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out var handle))
+                return null;
             order.Add(new IntPtr(handle));
         }
         return order;
@@ -148,18 +150,23 @@ internal sealed class TaskbarHook : IDisposable
     /// <param name="wait">Whether to wait for a question being asked from another thread to be answered first.</param>
     private string? Ask(uint message, nuint reply, IntPtr window, TimeSpan timeout, bool wait = true)
     {
-        bool own = _replies.IsOwnThread;
-        if (!wait && !Monitor.TryEnter(_asking)) return null;
-        if (wait) Monitor.Enter(_asking);
+        var own = _replies.IsOwnThread;
+        if (!wait && !Monitor.TryEnter(_asking))
+            return null;
+        if (wait)
+            Monitor.Enter(_asking);
         try
         {
             _replies.Take(reply);
-            if (!PostMessage(_taskList, message, _replies.Handle, window)) return null;
+            if (!PostMessage(_taskList, message, _replies.Handle, window))
+                return null;
             DateTime until = DateTime.UtcNow + timeout;
             while (DateTime.UtcNow < until)
             {
-                if (own) Application.DoEvents();
-                if (_replies.Take(reply) is { } text) return text;
+                if (own)
+                    Application.DoEvents();
+                if (_replies.Take(reply) is { } text)
+                    return text;
                 Thread.Sleep(own ? 10 : 2);
             }
             return null;
@@ -170,28 +177,24 @@ internal sealed class TaskbarHook : IDisposable
         }
     }
 
-    public void Dispose()
-    {
-        UnhookWindowsHookEx(_hook);
-        // Explorer lets go of the DLL as its taskbar thread next takes a message.
-        PostMessage(_taskList, 0, IntPtr.Zero, IntPtr.Zero);
-        FreeLibrary(_module);
-        _replies.Dispose();
-    }
-
     private static IntPtr FindTaskList()
     {
-        IntPtr tray = NativeMethods.FindWindow("Shell_TrayWnd", null);
-        IntPtr found = IntPtr.Zero;
-        if (tray == IntPtr.Zero) return found;
+        var tray = NativeMethods.FindWindow("Shell_TrayWnd", null);
+        var found = IntPtr.Zero;
+        if (tray == IntPtr.Zero)
+            return found;
         NativeMethods.EnumChildWindows(tray, (h, _) =>
         {
-            if (NativeMethods.ClassNameOf(h) != "MSTaskListWClass") return true;
+            if (NativeMethods.ClassNameOf(h) != "MSTaskListWClass")
+                return true;
             found = h;
             return false;
         }, IntPtr.Zero);
         return found;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessage(string name);
 
     /// <summary>A message-only window the DLL sends its answers to.</summary>
     private sealed class ReplyWindow : NativeWindow, IDisposable
@@ -206,7 +209,7 @@ internal sealed class TaskbarHook : IDisposable
 
         public bool IsOwnThread => Environment.CurrentManagedThreadId == _thread;
 
-        public string? Take(nuint kind) => _received.TryRemove(kind, out string? text) ? text : null;
+        public string? Take(nuint kind) => _received.TryRemove(kind, out var text) ? text : null;
 
         protected override void WndProc(ref Message m)
         {
@@ -215,9 +218,11 @@ internal sealed class TaskbarHook : IDisposable
                 var data = Marshal.PtrToStructure<COPYDATASTRUCT>(m.LParam);
                 if (data.lpData != IntPtr.Zero && data.cbData >= 2)
                 {
-                    string text = Marshal.PtrToStringUni(data.lpData, (int)(data.cbData / 2) - 1);
-                    if (data.dwData == ReplyMove) Moved?.Invoke(text);
-                    else _received[data.dwData] = text;
+                    var text = Marshal.PtrToStringUni(data.lpData, (int)(data.cbData / 2) - 1);
+                    if (data.dwData == ReplyMove)
+                        Moved?.Invoke(text);
+                    else
+                        _received[data.dwData] = text;
                 }
                 m.Result = 1;
                 return;
@@ -235,9 +240,6 @@ internal sealed class TaskbarHook : IDisposable
         public uint cbData;
         public IntPtr lpData;
     }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint RegisterWindowMessage(string name);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetWindowsHookEx(int hook, IntPtr proc, IntPtr module, uint threadId);
@@ -266,4 +268,13 @@ internal sealed class TaskbarHook : IDisposable
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool FreeLibrary(IntPtr module);
+
+    public void Dispose()
+    {
+        UnhookWindowsHookEx(_hook);
+        // Explorer lets go of the DLL as its taskbar thread next takes a message.
+        PostMessage(_taskList, 0, IntPtr.Zero, IntPtr.Zero);
+        FreeLibrary(_module);
+        _replies.Dispose();
+    }
 }

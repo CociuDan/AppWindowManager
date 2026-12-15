@@ -85,7 +85,8 @@ internal static class NativeMethods
     public static string? AppIdOf(IntPtr hwnd)
     {
         Guid iid = typeof(IPropertyStore).GUID;
-        if (SHGetPropertyStoreForWindow(hwnd, ref iid, out IPropertyStore store) != 0 || store is null) return null;
+        if (SHGetPropertyStoreForWindow(hwnd, ref iid, out IPropertyStore store) != 0 || store is null)
+            return null;
         try
         {
             PROPERTYKEY key = PKEY_AppUserModel_ID;
@@ -233,19 +234,11 @@ internal static class NativeMethods
     public static List<IntPtr> WindowsOfClass(string className)
     {
         var found = new List<IntPtr>();
-        IntPtr h = IntPtr.Zero;
-        while ((h = FindWindowEx(IntPtr.Zero, h, className, null)) != IntPtr.Zero && found.Count < 1000) found.Add(h);
+        var h = IntPtr.Zero;
+        while ((h = FindWindowEx(IntPtr.Zero, h, className, null)) != IntPtr.Zero && found.Count < 1000)
+            found.Add(h);
         return found;
     }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int maxCount);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowTextLength(IntPtr hwnd);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int maxCount);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -308,10 +301,6 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool CloseHandle(IntPtr handle);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
-
     public static string ClassNameOf(IntPtr hwnd)
     {
         var name = new StringBuilder(256);
@@ -320,8 +309,9 @@ internal static class NativeMethods
 
     public static string TitleOf(IntPtr hwnd)
     {
-        int length = GetWindowTextLength(hwnd);
-        if (length <= 0) return "";
+        var length = GetWindowTextLength(hwnd);
+        if (length <= 0)
+            return "";
         var text = new StringBuilder(length + 1);
         GetWindowText(hwnd, text, text.Capacity);
         return text.ToString();
@@ -333,17 +323,18 @@ internal static class NativeMethods
 
     /// <summary>Whether DWM hides the window: a suspended Store app, or a window on another virtual desktop.</summary>
     public static bool IsCloaked(IntPtr hwnd) =>
-        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out var cloaked, sizeof(int)) == 0 && cloaked != 0;
 
     /// <summary>The full path of the process's exe, or "" when it can't be read.</summary>
     public static string ExePathOf(uint processId)
     {
-        IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
-        if (process == IntPtr.Zero) return "";
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+        if (process == IntPtr.Zero)
+            return "";
         try
         {
             var name = new StringBuilder(1024);
-            int size = name.Capacity;
+            var size = name.Capacity;
             return QueryFullProcessImageName(process, 0, name, ref size) ? name.ToString(0, size) : "";
         }
         finally
@@ -357,4 +348,17 @@ internal static class NativeMethods
         GetWindowRect(hwnd, out RECT rect);
         return rect;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int maxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr hwnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int maxCount);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
 }

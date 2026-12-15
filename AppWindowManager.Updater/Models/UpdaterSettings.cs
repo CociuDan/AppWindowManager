@@ -47,9 +47,7 @@ public sealed class UpdaterSettings
                 var text = File.ReadAllText(InstallLayout.SettingsPath);
                 var settings = JsonSerializer.Deserialize<UpdaterSettings>(text) ?? new UpdaterSettings();
                 if (JsonSerializer.Serialize(settings, WriteOptions) != text)
-                {
                     settings.Save();
-                }
 
                 return settings;
             }

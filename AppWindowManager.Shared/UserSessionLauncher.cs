@@ -24,9 +24,7 @@ public static class UserSessionLauncher
                     userToken, SessionNativeMethods.MaximumAllowed, IntPtr.Zero,
                     SessionNativeMethods.SecurityImpersonation, SessionNativeMethods.TokenPrimary, out primaryToken)
                 || !SessionNativeMethods.CreateEnvironmentBlock(out environment, primaryToken, false))
-            {
                 throw new Win32Exception(Marshal.GetLastWin32Error());
-            }
 
             var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = @"winsta0\default" };
             var commandLine = $"\"{path}\" {arguments}".TrimEnd();
@@ -35,9 +33,7 @@ public static class UserSessionLauncher
                     primaryToken, path, commandLine, IntPtr.Zero, IntPtr.Zero, false,
                     SessionNativeMethods.CreateUnicodeEnvironment, environment, Path.GetDirectoryName(path),
                     ref startup, out var process))
-            {
                 throw new Win32Exception(Marshal.GetLastWin32Error());
-            }
 
             SessionNativeMethods.CloseHandle(process.Thread);
             SessionNativeMethods.CloseHandle(process.Process);
@@ -45,19 +41,13 @@ public static class UserSessionLauncher
         finally
         {
             if (environment != IntPtr.Zero)
-            {
                 SessionNativeMethods.DestroyEnvironmentBlock(environment);
-            }
 
             if (primaryToken != IntPtr.Zero)
-            {
                 SessionNativeMethods.CloseHandle(primaryToken);
-            }
 
             if (userToken != IntPtr.Zero)
-            {
                 SessionNativeMethods.CloseHandle(userToken);
-            }
         }
     }
 }

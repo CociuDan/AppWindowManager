@@ -14,7 +14,8 @@ internal static class Ordering
         var added = new List<AppWindow>();
         foreach (AppWindow window in windows)
         {
-            if (map.TryGetValue(window.Handle, out string? id) && ids.Contains(id)) continue;
+            if (map.TryGetValue(window.Handle, out var id) && ids.Contains(id))
+                continue;
             var entry = new Entry { ExePath = window.ExePath };
             Refresh(entry, window, now);
             entries.Add(entry);
@@ -32,20 +33,9 @@ internal static class Ordering
         Dictionary<string, Entry> byId = entries.ToDictionary(e => e.Id);
         foreach (AppWindow window in windows)
         {
-            if (map.TryGetValue(window.Handle, out string? id) && byId.TryGetValue(id, out Entry? entry))
+            if (map.TryGetValue(window.Handle, out var id) && byId.TryGetValue(id, out var entry))
                 Refresh(entry, window, now);
         }
-    }
-
-    private static void Refresh(Entry entry, AppWindow window, DateTime now)
-    {
-        entry.ClassName = window.ClassName;
-        entry.Title = window.Title;
-        entry.Left = window.Left;
-        entry.Top = window.Top;
-        entry.Width = window.Width;
-        entry.Height = window.Height;
-        entry.LastSeen = now;
     }
 
     /// <summary>
@@ -58,7 +48,7 @@ internal static class Ordering
         List<string> openIds = orderedWindows.Select(h => map[h]).ToList();
         var open = openIds.ToHashSet();
         Dictionary<string, Entry> byId = entries.ToDictionary(e => e.Id);
-        int next = 0;
+        var next = 0;
         return entries.Select(e => open.Contains(e.Id) ? byId[openIds[next++]] : e).ToList();
     }
 
@@ -67,9 +57,10 @@ internal static class Ordering
         IEnumerable<AppWindow> windows, IReadOnlyList<Entry> entries, IReadOnlyDictionary<IntPtr, string> map)
     {
         var index = new Dictionary<string, int>();
-        for (int i = 0; i < entries.Count; i++) index[entries[i].Id] = i;
+        for (var i = 0; i < entries.Count; i++)
+            index[entries[i].Id] = i;
         int Position(AppWindow w) =>
-            map.TryGetValue(w.Handle, out string? id) && index.TryGetValue(id, out int i) ? i : int.MaxValue;
+            map.TryGetValue(w.Handle, out var id) && index.TryGetValue(id, out var i) ? i : int.MaxValue;
         return windows.OrderBy(Position).ToList(); // OrderBy is stable
     }
 
@@ -87,13 +78,15 @@ internal static class Ordering
         HashSet<string> provisional, DateTime now)
     {
         var before = settling.ToDictionary(w => w.Handle, w => map.GetValueOrDefault(w.Handle));
-        foreach (AppWindow window in settling) map.Remove(window.Handle);
+        foreach (AppWindow window in settling)
+            map.Remove(window.Handle);
 
         // Provisional slots are left out: they carry the window's own current title and place, so they'd always win
         // over the remembered slot the window is looking for.
         var taken = map.Values.ToHashSet();
         var free = entries.Where(e => !taken.Contains(e.Id) && !provisional.Contains(e.Id));
-        foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free)) map[handle] = id;
+        foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free))
+            map[handle] = id;
 
         foreach (AppWindow window in settling)
         {
@@ -117,8 +110,10 @@ internal static class Ordering
     public static bool IsConfirmed(AppWindow window, IReadOnlyList<Entry> entries, IReadOnlyDictionary<IntPtr, string> map,
         IReadOnlySet<string> provisional)
     {
-        if (!map.TryGetValue(window.Handle, out string? id)) return false;
-        if (provisional.Contains(id)) return true;
+        if (!map.TryGetValue(window.Handle, out var id))
+            return false;
+        if (provisional.Contains(id))
+            return true;
         Entry? entry = entries.FirstOrDefault(e => e.Id == id);
         return entry is not null && Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
     }
@@ -130,18 +125,20 @@ internal static class Ordering
     /// </summary>
     public static bool MoveToBetterSlot(AppWindow window, IReadOnlyList<Entry> entries, Dictionary<IntPtr, string> map)
     {
-        if (!map.TryGetValue(window.Handle, out string? currentId)) return false;
+        if (!map.TryGetValue(window.Handle, out var currentId))
+            return false;
         Entry? current = entries.FirstOrDefault(e => e.Id == currentId);
-        double own = current is null ? 0 : Matching.TitleStrength(window.Title, current);
+        var own = current is null ? 0 : Matching.TitleStrength(window.Title, current);
 
         var taken = map.Values.ToHashSet();
-        (Entry? best, double strength) = entries
+        (Entry? best, var strength) = entries
             .Where(e => !taken.Contains(e.Id) && string.Equals(e.ExePath, window.ExePath, StringComparison.OrdinalIgnoreCase))
             .Select(e => ((Entry?)e, Matching.TitleStrength(window.Title, e)))
             .OrderByDescending(p => p.Item2)
             .FirstOrDefault();
 
-        if (best is null || strength < Matching.StrongTitle || strength <= own) return false;
+        if (best is null || strength < Matching.StrongTitle || strength <= own)
+            return false;
         map[window.Handle] = best.Id;
         return true;
     }
@@ -151,5 +148,16 @@ internal static class Ordering
     {
         var open = openIds.ToHashSet();
         return entries.RemoveAll(e => !open.Contains(e.Id) && e.LastSeen < cutoff);
+    }
+
+    private static void Refresh(Entry entry, AppWindow window, DateTime now)
+    {
+        entry.ClassName = window.ClassName;
+        entry.Title = window.Title;
+        entry.Left = window.Left;
+        entry.Top = window.Top;
+        entry.Width = window.Width;
+        entry.Height = window.Height;
+        entry.LastSeen = now;
     }
 }

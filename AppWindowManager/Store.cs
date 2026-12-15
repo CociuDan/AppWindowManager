@@ -62,8 +62,9 @@ internal sealed class Store(string filePath)
     /// </summary>
     public SavedState Load()
     {
-        if (TryRead(FilePath, out string? problem) is { } state) return state;
-        if (TryRead(BackupPath, out string? backupProblem) is { } backup)
+        if (TryRead(FilePath, out var problem) is { } state)
+            return state;
+        if (TryRead(BackupPath, out var backupProblem) is { } backup)
         {
             Log.Error($"Could not read {FilePath} ({problem}); using the order saved before it.");
             return backup;
@@ -71,38 +72,6 @@ internal sealed class Store(string filePath)
         if (problem is not null || backupProblem is not null)
             Log.Error($"Could not read {FilePath} ({problem ?? "missing"}) or its backup ({backupProblem ?? "missing"}); starting with no saved order.");
         return new SavedState();
-    }
-
-    /// <summary>The state in the file, or null with the reason (null too when the file isn't there).</summary>
-    private static SavedState? TryRead(string path, out string? problem)
-    {
-        problem = null;
-        try
-        {
-            if (!File.Exists(path)) return null;
-            string json = File.ReadAllText(path);
-            if (string.IsNullOrWhiteSpace(json) || json.Contains('\0'))
-            {
-                problem = "empty or unfinished";
-                return null;
-            }
-            SavedState? state = JsonSerializer.Deserialize<SavedState>(json, Options);
-            if (state is null)
-            {
-                problem = "empty";
-                return null;
-            }
-            state.Entries ??= [];
-            state.Settings ??= new Settings();
-            state.Entries.RemoveAll(e => string.IsNullOrEmpty(e.Id) || string.IsNullOrEmpty(e.ExePath));
-            state.Settings.IgnoredApps ??= [];
-            return state;
-        }
-        catch (Exception ex)
-        {
-            problem = ex.Message;
-            return null;
-        }
     }
 
     /// <summary>
@@ -114,7 +83,7 @@ internal sealed class Store(string filePath)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            string temp = FilePath + ".tmp";
+            var temp = FilePath + ".tmp";
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(stream, state, Options);
@@ -141,6 +110,39 @@ internal sealed class Store(string filePath)
         catch (Exception ex)
         {
             Log.Error($"Could not save {FilePath}: {ex.Message}");
+        }
+    }
+
+    /// <summary>The state in the file, or null with the reason (null too when the file isn't there).</summary>
+    private static SavedState? TryRead(string path, out string? problem)
+    {
+        problem = null;
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            var json = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(json) || json.Contains('\0'))
+            {
+                problem = "empty or unfinished";
+                return null;
+            }
+            SavedState? state = JsonSerializer.Deserialize<SavedState>(json, Options);
+            if (state is null)
+            {
+                problem = "empty";
+                return null;
+            }
+            state.Entries ??= [];
+            state.Settings ??= new Settings();
+            state.Entries.RemoveAll(e => string.IsNullOrEmpty(e.Id) || string.IsNullOrEmpty(e.ExePath));
+            state.Settings.IgnoredApps ??= [];
+            return state;
+        }
+        catch (Exception ex)
+        {
+            problem = ex.Message;
+            return null;
         }
     }
 }

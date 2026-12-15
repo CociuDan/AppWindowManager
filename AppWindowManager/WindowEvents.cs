@@ -26,15 +26,18 @@ internal sealed class WindowEvents : IDisposable
 
     private void Hook(uint min, uint max, uint flags)
     {
-        IntPtr hook = NativeMethods.SetWinEventHook(min, max, IntPtr.Zero, _callback, 0, 0, flags);
-        if (hook == IntPtr.Zero) Log.Error($"Could not watch window events 0x{min:X}-0x{max:X}.");
-        else _hooks.Add(hook);
+        var hook = NativeMethods.SetWinEventHook(min, max, IntPtr.Zero, _callback, 0, 0, flags);
+        if (hook == IntPtr.Zero)
+            Log.Error($"Could not watch window events 0x{min:X}-0x{max:X}.");
+        else
+            _hooks.Add(hook);
     }
 
     private void OnEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
         // Only whole windows, not the objects inside them (carets, list items...).
-        if (hwnd == IntPtr.Zero || idObject != NativeMethods.OBJID_WINDOW || idChild != NativeMethods.CHILDID_SELF) return;
+        if (hwnd == IntPtr.Zero || idObject != NativeMethods.OBJID_WINDOW || idChild != NativeMethods.CHILDID_SELF)
+            return;
         try
         {
             _handler(hwnd, eventType);
@@ -47,7 +50,8 @@ internal sealed class WindowEvents : IDisposable
 
     public void Dispose()
     {
-        foreach (IntPtr hook in _hooks) NativeMethods.UnhookWinEvent(hook);
+        foreach (var hook in _hooks)
+            NativeMethods.UnhookWinEvent(hook);
         _hooks.Clear();
     }
 }

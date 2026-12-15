@@ -35,9 +35,7 @@ internal static class UserCleanup
         using var machine = InstallLayout.OpenMachineKey();
         using var list = machine.OpenSubKey(ProfileListPath);
         if (list is null)
-        {
             yield break;
-        }
 
         foreach (var sid in list.GetSubKeyNames().Where(sid => sid.StartsWith(PersonSidPrefix, StringComparison.Ordinal)))
         {
@@ -45,9 +43,7 @@ internal static class UserCleanup
             if (profile?.GetValue("ProfileImagePath") is string path
                 && Environment.ExpandEnvironmentVariables(path) is var folder
                 && Directory.Exists(folder))
-            {
                 yield return (sid, folder);
-            }
         }
     }
 
@@ -67,9 +63,7 @@ internal static class UserCleanup
         // Someone who isn't signed in: their registry is in their NTUSER.DAT.
         using var hive = UserHive.Open(Path.Combine(profile, "NTUSER.DAT"), $"AppWindowManager_{sid}");
         if (hive is not null)
-        {
             RemoveSettings(hive.Root);
-        }
     }
 
     private static void RemoveSettings(RegistryKey user)

@@ -25,9 +25,7 @@ public static class PackageArchive
             .ToList();
 
         if (entries.Count == 0)
-        {
             throw new InvalidDataException($"The package has no {folderName} folder.");
-        }
 
         for (var index = 0; index < entries.Count; index++)
         {
@@ -36,15 +34,11 @@ public static class PackageArchive
             var target = Path.GetFullPath(Path.Combine(root, relative));
 
             if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-            {
                 throw new InvalidDataException($"The package has a file outside its {folderName} folder.");
-            }
 
             // Folders are listed with a trailing slash and no data.
             if (relative.Length == 0 || relative.EndsWith('/'))
-            {
                 Directory.CreateDirectory(target);
-            }
             else
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -65,21 +59,27 @@ public static class PackageArchive
     /// </summary>
     private static void Empty(string folder)
     {
-        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        string parent = Path.GetDirectoryName(full)!;
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        var parent = Path.GetDirectoryName(full)!;
         if (Directory.Exists(parent))
         {
-            foreach (string old in Directory.EnumerateFiles(parent, "*" + SetAsideExtension))
+            foreach (var old in Directory.EnumerateFiles(parent, "*" + SetAsideExtension))
             {
-                try { File.Delete(old); }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+                try
+                {
+                    File.Delete(old);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                }
             }
         }
 
-        if (!Directory.Exists(full)) return;
-        foreach (string file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
+        if (!Directory.Exists(full))
+            return;
+        foreach (var file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
         {
-            for (int attempt = 1; ; attempt++)
+            for (var attempt = 1; ; attempt++)
             {
                 try
                 {

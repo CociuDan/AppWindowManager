@@ -5,19 +5,6 @@ namespace AppWindowManager.Tests;
 
 public class TaskbarLayoutTests
 {
-    // A bottom taskbar: a pinned app's button, then three windows' buttons, 60 pixels wide, 40 high, at y 1000.
-    private static TaskbarButton Button(string name, int left, int bar = 0) =>
-        new(name, bar, new Rectangle(left, 1000, 60, 40), Horizontal: true);
-
-    private static readonly AppWindow A = Window(1, Notepad, "a - Notepad");
-    private static readonly AppWindow B = Window(2, Code, "b - Code");
-    private static readonly AppWindow C = Window(3, Explorer, "c");
-
-    private static TaskbarLayout Layout() => TaskbarLayout.Build(
-        [A, B, C], [Button("Pinned app", 0), Button("a - Notepad", 60), Button("b - Code", 120), Button("c", 180)]);
-
-    private static int[] Handles(IEnumerable<IntPtr> handles) => handles.Select(h => (int)h).ToArray();
-
     [Fact]
     public void PairsButtonsWithWindowsAndKnowsTheOrder()
     {
@@ -26,6 +13,10 @@ public class TaskbarLayoutTests
         Assert.Equal([0, 1, 2, 3], Handles(layout.Buttons.Select(b => b.Window)));
         Assert.Equal([1, 2, 3], Handles(layout.WindowOrder!));
     }
+
+    private static readonly AppWindow A = Window(1, Notepad, "a - Notepad");
+    private static readonly AppWindow B = Window(2, Code, "b - Code");
+    private static readonly AppWindow C = Window(3, Explorer, "c");
 
     [Fact]
     public void OnlyWindowsButtonsCanBePickedUp()
@@ -113,4 +104,13 @@ public class TaskbarLayoutTests
         Assert.Equal([2, 1], Handles(target.Order));
         Assert.Equal(new Rectangle(0, -1, 48, 3), target.Marker);
     }
+
+    // A bottom taskbar: a pinned app's button, then three windows' buttons, 60 pixels wide, 40 high, at y 1000.
+    private static TaskbarButton Button(string name, int left, int bar = 0) =>
+        new(name, bar, new Rectangle(left, 1000, 60, 40), Horizontal: true);
+
+    private static TaskbarLayout Layout() => TaskbarLayout.Build(
+        [A, B, C], [Button("Pinned app", 0), Button("a - Notepad", 60), Button("b - Code", 120), Button("c", 180)]);
+
+    private static int[] Handles(IEnumerable<IntPtr> handles) => handles.Select(h => (int)h).ToArray();
 }

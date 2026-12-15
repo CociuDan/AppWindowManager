@@ -1,4 +1,5 @@
 using System.Windows;
+using AppWindowManager.Shared;
 using System.Windows.Input;
 using AppWindowManager.Installer.Services;
 
@@ -12,7 +13,15 @@ public partial class UninstallWindow : Window
         InitializeComponent();
     }
 
-    private async void Uninstall_Click(object sender, RoutedEventArgs e)
+    private void Uninstall_Click(object sender, RoutedEventArgs e) =>
+        BackgroundWork.Start(UninstallAsync, exception =>
+        {
+            MessageBox.Show($"App Window Manager couldn't be fully removed: {exception.Message}",
+                Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            Application.Current.Shutdown();
+        });
+
+    private async Task UninstallAsync()
     {
         var progress = new ProgressWindow("Uninstalling App Window Manager");
         Hide();

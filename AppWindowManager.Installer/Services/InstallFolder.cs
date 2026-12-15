@@ -25,21 +25,15 @@ internal static class InstallFolder
         try
         {
             if (!Path.IsPathFullyQualified(folder))
-            {
                 return @"Enter a full folder path, such as C:\Program Files\AppWindowManager.";
-            }
 
             var fullPath = Path.GetFullPath(folder);
             if (Path.GetPathRoot(fullPath) is not { } root || !Directory.Exists(root))
-            {
                 return "That drive isn't available. Choose another folder.";
-            }
 
             // The app gets a folder of its own, so uninstalling never leaves a drive's top folder half emptied.
             if (string.Equals(Path.TrimEndingDirectorySeparator(fullPath), Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
-            {
                 return "Choose a folder, not a whole drive.";
-            }
 
             return null;
         }

@@ -13,54 +13,14 @@ namespace AppWindowManager.Tests;
 public class LiveDragProbe(ITestOutputHelper output)
 {
     static readonly string Dir = Path.Combine(Path.GetTempPath(), "AppWindowManager.LiveDragProbe") + Path.DirectorySeparatorChar;
-    [DllImport("user32.dll")] static extern bool GetCursorPos(out NativeMethods.POINT p);
-    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
-
-    static void Send(uint flags, int x, int y)
-    {
-        var input = new NativeMethods.INPUT { type = 0, mouse = { flags = flags | 0x8001,
-            dx = (int)Math.Round(x * 65535.0 / (GetSystemMetrics(0) - 1)), dy = (int)Math.Round(y * 65535.0 / (GetSystemMetrics(1) - 1)) } };
-        NativeMethods.SendInput(1, [input], Marshal.SizeOf<NativeMethods.INPUT>());
-    }
-
-    static void Shot(string name)
-    {
-        var r = new Rectangle(0, 1150, 1400, 290);
-        using var bmp = new Bitmap(r.Width, r.Height);
-        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
-        bmp.Save(Dir + name, ImageFormat.Png);
-    }
-
-    static void Pump(int milliseconds)
-    {
-        DateTime until = DateTime.UtcNow.AddMilliseconds(milliseconds);
-        while (DateTime.UtcNow < until) { Application.DoEvents(); Thread.Sleep(5); }
-    }
-
-    // Presses at `from`, moves to `to` in steps, lets go.
-    static void Drag(Point from, Point to)
-    {
-        Send(0, from.X, from.Y);
-        Pump(100);
-        Send(0x0002, from.X, from.Y);
-        Pump(100);
-        for (int i = 1; i <= 20; i++)
-        {
-            Send(0, from.X + (to.X - from.X) * i / 20, from.Y + (to.Y - from.Y) * i / 20);
-            Pump(25);
-        }
-        Pump(200);
-        Send(0x0004, to.X, to.Y);
-        Pump(500);
-    }
-
     [Fact]
     public void TwoDragsInARow()
     {
-        if (Environment.GetEnvironmentVariable("AWM_LIVE") != "1") return;
+        if (Environment.GetEnvironmentVariable("AWM_LIVE") != "1")
+            return;
         Directory.CreateDirectory(Dir);
 
-        using TaskbarHook hook = TaskbarHook.TryStart(out string? problem) ?? throw new InvalidOperationException(problem);
+        using var hook = TaskbarHook.TryStart(out var problem) ?? throw new InvalidOperationException(problem);
         hook.Moved += text => output.WriteLine("  moved: " + text.Replace("\n", " | "));
 
         TaskbarLayout Read()
@@ -90,14 +50,19 @@ public class LiveDragProbe(ITestOutputHelper output)
         try
         {
             var button = new Point(group.Button.Bounds.Left + group.Button.Bounds.Width / 2, group.Button.Bounds.Top + group.Button.Bounds.Height / 2);
-            for (int i = 10; i >= 0; i--) { Send(0, button.X - i * 2, button.Y - i); Pump(20); }
+            for (var i = 10; i >= 0; i--)
+            {
+                Send(0, button.X - i * 2, button.Y - i);
+                Pump(20);
+            }
             Pump(1500);
             Rectangle strip = Taskbar.OpenPreview() ?? throw new InvalidOperationException("no preview");
             output.WriteLine("preview: " + strip);
             // Asked with another app's window, as the DLL must find the preview's windows whichever button it's of.
-            IntPtr other = layout.SavedOrder.First(w => !group.Windows.Contains(w));
+            var other = layout.SavedOrder.First(w => !group.Windows.Contains(w));
             output.WriteLine("explorer's preview: " + Show(hook.Preview(other, TimeSpan.FromSeconds(1)) ?? []));
-            int slot = strip.Width / group.Windows.Count, y = strip.Top + strip.Height / 2;
+            var slot = strip.Width / group.Windows.Count;
+            var y = strip.Top + strip.Height / 2;
             Point Slot(int i) => new(strip.Left + slot * i + slot / 2, y);
             Shot("drag0.png");
 
@@ -117,5 +82,54 @@ public class LiveDragProbe(ITestOutputHelper output)
             TaskbarDrag.AcceptInjected = false;
             Send(0, old.X, old.Y);
         }
+    }
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out NativeMethods.POINT p);
+
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+
+    static void Send(uint flags, int x, int y)
+    {
+        var input = new NativeMethods.INPUT { type = 0, mouse = { flags = flags | 0x8001,
+            dx = (int)Math.Round(x * 65535.0 / (GetSystemMetrics(0) - 1)), dy = (int)Math.Round(y * 65535.0 / (GetSystemMetrics(1) - 1)) } };
+        NativeMethods.SendInput(1, [input], Marshal.SizeOf<NativeMethods.INPUT>());
+    }
+
+    static void Shot(string name)
+    {
+        var r = new Rectangle(0, 1150, 1400, 290);
+        using var bmp = new Bitmap(r.Width, r.Height);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+        }
+
+        bmp.Save(Dir + name, ImageFormat.Png);
+    }
+
+    static void Pump(int milliseconds)
+    {
+        DateTime until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (DateTime.UtcNow < until)
+        {
+            Application.DoEvents();
+            Thread.Sleep(5);
+        }
+    }
+
+    // Presses at `from`, moves to `to` in steps, lets go.
+    static void Drag(Point from, Point to)
+    {
+        Send(0, from.X, from.Y);
+        Pump(100);
+        Send(0x0002, from.X, from.Y);
+        Pump(100);
+        for (var i = 1; i <= 20; i++)
+        {
+            Send(0, from.X + (to.X - from.X) * i / 20, from.Y + (to.Y - from.Y) * i / 20);
+            Pump(25);
+        }
+        Pump(200);
+        Send(0x0004, to.X, to.Y);
+        Pump(500);
     }
 }

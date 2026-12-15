@@ -17,7 +17,8 @@ internal static class AppWindows
         var result = new List<AppWindow>();
         NativeMethods.EnumWindows((hwnd, _) =>
         {
-            if (TryDescribe(hwnd) is { } window) result.Add(window);
+            if (TryDescribe(hwnd) is { } window)
+                result.Add(window);
             return true;
         }, IntPtr.Zero);
         return result;
@@ -26,20 +27,26 @@ internal static class AppWindows
     /// <summary>The window, if it gets a taskbar button; otherwise null.</summary>
     public static AppWindow? TryDescribe(IntPtr hwnd)
     {
-        if (!HasTaskbarButton(hwnd)) return null;
+        if (!HasTaskbarButton(hwnd))
+            return null;
 
-        string title = NativeMethods.TitleOf(hwnd);
-        if (title.Length == 0) return null; // buttons are matched to windows by title
+        var title = NativeMethods.TitleOf(hwnd);
+        if (title.Length == 0)
+        {
+            return null; // buttons are matched to windows by title
+        }
 
-        NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
-        if (pid == Environment.ProcessId) return null;
+        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        if (pid == Environment.ProcessId)
+            return null;
 
-        string className = NativeMethods.ClassNameOf(hwnd);
-        string exePath = className == StoreAppFrameClass ? StoreAppExe(hwnd) ?? NativeMethods.ExePathOf(pid)
+        var className = NativeMethods.ClassNameOf(hwnd);
+        var exePath = className == StoreAppFrameClass ? StoreAppExe(hwnd) ?? NativeMethods.ExePathOf(pid)
                                                          : NativeMethods.ExePathOf(pid);
-        if (exePath.Length == 0) return null;
+        if (exePath.Length == 0)
+            return null;
 
-        bool minimized = NativeMethods.IsIconic(hwnd);
+        var minimized = NativeMethods.IsIconic(hwnd);
         NativeMethods.RECT rect;
         if (minimized)
         {
@@ -48,9 +55,7 @@ internal static class AppWindows
             rect = placement.rcNormalPosition;
         }
         else
-        {
             rect = NativeMethods.RectOf(hwnd);
-        }
 
         return new AppWindow(hwnd, exePath, className, title,
             rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, minimized);
@@ -62,15 +67,19 @@ internal static class AppWindows
     /// </summary>
     private static bool HasTaskbarButton(IntPtr hwnd)
     {
-        if (!NativeMethods.IsWindowVisible(hwnd)) return false;
-        if ((NativeMethods.StyleOf(hwnd) & NativeMethods.WS_CHILD) != 0) return false;
+        if (!NativeMethods.IsWindowVisible(hwnd))
+            return false;
+        if ((NativeMethods.StyleOf(hwnd) & NativeMethods.WS_CHILD) != 0)
+            return false;
 
-        long exStyle = NativeMethods.ExStyleOf(hwnd);
-        bool appWindow = (exStyle & NativeMethods.WS_EX_APPWINDOW) != 0;
+        var exStyle = NativeMethods.ExStyleOf(hwnd);
+        var appWindow = (exStyle & NativeMethods.WS_EX_APPWINDOW) != 0;
         if (!appWindow)
         {
-            if ((exStyle & (NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE)) != 0) return false;
-            if (NativeMethods.GetWindow(hwnd, NativeMethods.GW_OWNER) != IntPtr.Zero) return false;
+            if ((exStyle & (NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE)) != 0)
+                return false;
+            if (NativeMethods.GetWindow(hwnd, NativeMethods.GW_OWNER) != IntPtr.Zero)
+                return false;
         }
 
         return !NativeMethods.IsCloaked(hwnd);
@@ -82,15 +91,18 @@ internal static class AppWindows
     /// </summary>
     private static string? StoreAppExe(IntPtr frame)
     {
-        NativeMethods.GetWindowThreadProcessId(frame, out uint framePid);
+        NativeMethods.GetWindowThreadProcessId(frame, out var framePid);
         string? found = null;
         NativeMethods.EnumChildWindows(frame, (child, _) =>
         {
-            if (NativeMethods.ClassNameOf(child) != StoreAppCoreClass) return true;
-            NativeMethods.GetWindowThreadProcessId(child, out uint pid);
-            if (pid == framePid) return true;
-            string path = NativeMethods.ExePathOf(pid);
-            if (path.Length == 0) return true;
+            if (NativeMethods.ClassNameOf(child) != StoreAppCoreClass)
+                return true;
+            NativeMethods.GetWindowThreadProcessId(child, out var pid);
+            if (pid == framePid)
+                return true;
+            var path = NativeMethods.ExePathOf(pid);
+            if (path.Length == 0)
+                return true;
             found = path;
             return false;
         }, IntPtr.Zero);

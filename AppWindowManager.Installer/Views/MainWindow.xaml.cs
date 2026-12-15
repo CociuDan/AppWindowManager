@@ -1,4 +1,5 @@
 using System.Windows;
+using AppWindowManager.Shared;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -38,12 +39,19 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog { Title = "Choose where to install App Window Manager" };
         if (dialog.ShowDialog(this) == true)
-        {
             FolderBox.Text = InstallFolder.ForPicked(dialog.FolderName);
-        }
     }
 
-    private async void Install_Click(object sender, RoutedEventArgs e)
+    private void Install_Click(object sender, RoutedEventArgs e) => BackgroundWork.Start(InstallAsync, ShowFailure);
+
+    private void ShowFailure(Exception exception)
+    {
+        MessageBox.Show(this, $"App Window Manager couldn't be installed: {exception.Message}",
+            Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        Application.Current.Shutdown();
+    }
+
+    private async Task InstallAsync()
     {
         if (!AppInstaller.HasPackage)
         {

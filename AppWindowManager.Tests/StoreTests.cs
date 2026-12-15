@@ -43,7 +43,7 @@ public sealed class StoreTests : IDisposable
     public void ABrokenFileGivesAnEmptyState()
     {
         Directory.CreateDirectory(_folder);
-        string path = Path.Combine(_folder, "broken.json");
+        var path = Path.Combine(_folder, "broken.json");
         File.WriteAllText(path, "{ not json");
 
         Assert.Empty(new Store(path).Load().Entries);
@@ -51,7 +51,13 @@ public sealed class StoreTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { }
+        try
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
     }
 }
 
@@ -64,9 +70,6 @@ public sealed class StoreBackupTests : IDisposable
         Log.FilePath = Path.Combine(_folder, "test.log");
         Directory.CreateDirectory(_folder);
     }
-
-    private static SavedState WithEntry(string id) =>
-        new() { Entries = [TestWindows.Entry(id, TestWindows.Notepad, id)] };
 
     [Fact]
     public void SavingKeepsThePreviousOrderAsTheBackup()
@@ -106,8 +109,17 @@ public sealed class StoreBackupTests : IDisposable
         Assert.Equal("good", Assert.Single(store.Load().Entries).Id);
     }
 
+    private static SavedState WithEntry(string id) =>
+        new() { Entries = [TestWindows.Entry(id, TestWindows.Notepad, id)] };
+
     public void Dispose()
     {
-        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { }
+        try
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
     }
 }

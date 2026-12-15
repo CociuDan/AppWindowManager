@@ -10,7 +10,7 @@ public class TaskbarTests
         var windows = new[] { Window(1, Notepad, "a - Notepad"), Window(2, Code, "b - Code") };
 
         IReadOnlyList<AppWindow>? order = Taskbar.MatchButtons(windows,
-            ["Pinned app", "b - Code", "a - Notepad"], out string? problem, out _);
+            ["Pinned app", "b - Code", "a - Notepad"], out var problem, out _);
 
         Assert.Null(problem);
         Assert.Equal([2, 1], order!.Select(w => (int)w.Handle));
@@ -32,7 +32,7 @@ public class TaskbarTests
     {
         var windows = new[] { Window(1, Notepad, "a - Notepad"), Window(2, Notepad, "b - Notepad") };
 
-        IReadOnlyList<AppWindow>? order = Taskbar.MatchButtons(windows, ["Notepad - 2 running windows"], out string? problem, out _);
+        IReadOnlyList<AppWindow>? order = Taskbar.MatchButtons(windows, ["Notepad - 2 running windows"], out var problem, out _);
 
         Assert.Null(order);
         Assert.NotNull(problem);
@@ -60,8 +60,6 @@ public class TaskbarTests
 
 public class KeptPrefixTests
 {
-    private static List<IntPtr> H(params int[] handles) => handles.Select(h => new IntPtr(h)).ToList();
-
     [Theory]
     [InlineData(new[] { 1, 2, 3, 4 }, new[] { 1, 3, 2, 4 }, 1)] // 3 dragged before 2: 1 stays, the rest are re-added
     [InlineData(new[] { 9, 1, 8, 2, 3 }, new[] { 1, 2, 3 }, 3)] // other buttons don't count
@@ -71,4 +69,6 @@ public class KeptPrefixTests
     {
         Assert.Equal(kept, Taskbar.KeptPrefix(H(current), H(desired)));
     }
+
+    private static List<IntPtr> H(params int[] handles) => handles.Select(h => new IntPtr(h)).ToList();
 }

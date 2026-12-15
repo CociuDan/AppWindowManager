@@ -28,22 +28,16 @@ internal static class InstalledFiles
         ];
 
         foreach (var folder in folders)
-        {
             DeleteFolder(folder);
-        }
 
         // DLLs Explorer still had loaded when an update or install replaced the app, renamed out of its way.
         foreach (var setAside in Directory.Exists(installFolder) ? Directory.GetFiles(installFolder, "*.old") : [])
-        {
             DeleteFile(setAside);
-        }
 
         DeleteFile(Path.Combine(installFolder, InstallLayout.UninstallerName));
 
         if (Directory.Exists(installFolder) && !Directory.EnumerateFileSystemEntries(installFolder).Any())
-        {
             Directory.Delete(installFolder);
-        }
         else if (Directory.Exists(installFolder))
         {
             // Emptied by the restart, if what's left is only what's waiting to be deleted then.
@@ -55,14 +49,10 @@ internal static class InstalledFiles
     public static void DeleteFolder(string folder)
     {
         if (!Directory.Exists(folder))
-        {
             return;
-        }
 
         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-        {
             DeleteFile(file);
-        }
 
         // Deepest first, so each folder is empty by the time it's reached.
         var subfolders = Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories)
@@ -89,9 +79,7 @@ internal static class InstalledFiles
             try
             {
                 if (!File.Exists(file))
-                {
                     return;
-                }
 
                 // A read-only file can't be deleted until that's cleared.
                 File.SetAttributes(file, FileAttributes.Normal);

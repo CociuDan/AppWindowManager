@@ -27,8 +27,6 @@ internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds)
     private bool Horizontal => Bounds.Width >= Bounds.Height;
     private int Start => Horizontal ? Bounds.Left : Bounds.Top;
     private double Slot => (Horizontal ? Bounds.Width : Bounds.Height) / (double)Group.Windows.Count;
-    private int Along(Point point) => Horizontal ? point.X : point.Y;
-
     /// <summary>Whether a move from <paramref name="origin"/> to <paramref name="point"/> goes mostly along the strip.</summary>
     public bool IsAlong(Point origin, Point point) =>
         Horizontal ? Math.Abs(point.X - origin.X) >= Math.Abs(point.Y - origin.Y) : Math.Abs(point.Y - origin.Y) >= Math.Abs(point.X - origin.X);
@@ -43,7 +41,8 @@ internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds)
     /// <summary>The place of the thumbnail at the index.</summary>
     public Rectangle SlotBounds(int index)
     {
-        int from = Start + (int)Math.Round(index * Slot), to = Start + (int)Math.Round((index + 1) * Slot);
+        var from = Start + (int)Math.Round(index * Slot);
+        var to = Start + (int)Math.Round((index + 1) * Slot);
         return Horizontal
             ? new Rectangle(from, Bounds.Top, to - from, Bounds.Height)
             : new Rectangle(Bounds.Left, from, Bounds.Width, to - from);
@@ -52,10 +51,13 @@ internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds)
     /// <summary>The window whose thumbnail is at the point, or zero.</summary>
     public IntPtr WindowAt(Point point)
     {
-        if (!Bounds.Contains(point)) return IntPtr.Zero;
-        int index = Math.Clamp((int)((Along(point) - Start) / Slot), 0, Group.Windows.Count - 1);
+        if (!Bounds.Contains(point))
+            return IntPtr.Zero;
+        var index = Math.Clamp((int)((Along(point) - Start) / Slot), 0, Group.Windows.Count - 1);
         return Group.Windows[index];
     }
+
+    private int Along(Point point) => Horizontal ? point.X : point.Y;
 
     /// <summary>The strip with a little room around it, so letting go just past its edge still counts.</summary>
     private Rectangle Inflated()
@@ -98,7 +100,8 @@ internal sealed class TaskbarLayout
     public TaskbarLayout WithOrder(IReadOnlyList<IntPtr> order)
     {
         var index = new Dictionary<IntPtr, int>();
-        for (int i = 0; i < order.Count; i++) index.TryAdd(order[i], i);
+        for (var i = 0; i < order.Count; i++)
+            index.TryAdd(order[i], i);
         List<ButtonGroup> groups = Groups
             .Select(g => g.Windows.All(index.ContainsKey) ? g with { Windows = g.Windows.OrderBy(h => index[h]).ToList() } : g)
             .ToList();
@@ -149,68 +152,11 @@ internal sealed class TaskbarLayout
 
         List<TaskbarButton> visible = buttons.Where(b => !b.Hidden && !IsCombined(buttons, b)).ToList();
         Dictionary<int, AppWindow> matched = Taskbar.MatchButtonIndexes(
-            windows, visible.Select(b => b.Name).ToList(), out string? problem, out string? detail);
+            windows, visible.Select(b => b.Name).ToList(), out var problem, out var detail);
         var paired = visible
-            .Select((button, index) => new LayoutButton(button, matched.TryGetValue(index, out AppWindow? w) ? w.Handle : IntPtr.Zero))
+            .Select((button, index) => new LayoutButton(button, matched.TryGetValue(index, out var w) ? w.Handle : IntPtr.Zero))
             .ToList();
         return new TaskbarLayout(paired, groups, windows.Select(w => w.Handle).ToList(), problem, detail);
-    }
-
-    /// <summary>Whether the button stands for more than one window: some of the invisible entries next to it share its name.</summary>
-    private static bool IsCombined(IReadOnlyList<TaskbarButton> buttons, TaskbarButton button) =>
-        HiddenRun(buttons, buttons.ToList().IndexOf(button)) >= 2;
-
-    /// <summary>How many invisible entries with the button's name are right next to it, before or after.</summary>
-    private static int HiddenRun(IReadOnlyList<TaskbarButton> buttons, int at)
-    {
-        TaskbarButton button = buttons[at];
-        int count = 0;
-        for (int i = at - 1; i >= 0 && buttons[i].Hidden && buttons[i].Name == button.Name && buttons[i].Bar == button.Bar; i--) count++;
-        for (int i = at + 1; i < buttons.Count && buttons[i].Hidden && buttons[i].Name == button.Name && buttons[i].Bar == button.Bar; i++) count++;
-        return count;
-    }
-
-    /// <summary>
-    /// The combined buttons, each with its app's windows. A combined button's name is its app's ("Brave - 3 running
-    /// windows"), not a window's, so its windows are the app's that number of windows; when two apps have as many, the
-    /// one whose name (the end of its windows' titles, like "Visual Studio Code") is in the button's. An app whose
-    /// windows' titles all name it is never taken for a button that names another, even as the only one with that many
-    /// windows: a Brave window not known yet would otherwise give Brave's button VS Code's 3 windows.
-    /// </summary>
-    private static List<ButtonGroup> FindGroups(
-        IReadOnlyList<AppWindow> windows, IReadOnlyList<TaskbarButton> buttons, Func<AppWindow, string> groupOf)
-    {
-        var apps = windows.GroupBy(groupOf, StringComparer.OrdinalIgnoreCase).Select(g => g.ToList()).ToList();
-        var taken = new HashSet<int>();
-        var groups = new List<ButtonGroup>();
-        for (int i = 0; i < buttons.Count; i++)
-        {
-            if (buttons[i].Hidden) continue;
-            int count = HiddenRun(buttons, i);
-            if (count < 2) continue;
-
-            var candidates = Enumerable.Range(0, apps.Count).Where(a => !taken.Contains(a) && apps[a].Count == count
-                && (NameOf(apps[a]) is not { } name || buttons[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase)
-                    || !apps[a].All(w => w.Title.EndsWith(" - " + name, StringComparison.Ordinal)))).ToList();
-            if (candidates.Count > 1)
-            {
-                var named = candidates.Where(a => NameOf(apps[a]) is { } name && buttons[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (named.Count == 1) candidates = named;
-            }
-            if (candidates.Count != 1) continue;
-
-            taken.Add(candidates[0]);
-            groups.Add(new ButtonGroup(buttons[i], apps[candidates[0]].Select(w => w.Handle).ToList()));
-        }
-        return groups;
-    }
-
-    /// <summary>The app's name as its windows' titles end (" - Visual Studio Code"), or null.</summary>
-    private static string? NameOf(List<AppWindow> windows)
-    {
-        string title = windows[0].Title;
-        int dash = title.LastIndexOf(" - ", StringComparison.Ordinal);
-        return dash >= 0 ? title[(dash + 3)..].Trim() : null;
     }
 
     /// <summary>The combined button at the point, or null.</summary>
@@ -226,21 +172,10 @@ internal sealed class TaskbarLayout
         ButtonGroup? group = hovered is null ? null
             : Groups.FirstOrDefault(g => g.Button.Name == hovered.Button.Name && g.Button.Bar == hovered.Button.Bar);
         group ??= Groups.OrderBy(g => Distance(g.Button, bounds)).FirstOrDefault();
-        if (group is null || Distance(group.Button, bounds) > Math.Max(bounds.Width, bounds.Height)) return null;
+        if (group is null || Distance(group.Button, bounds) > Math.Max(bounds.Width, bounds.Height))
+            return null;
         return new ThumbnailStrip(group, bounds);
     }
-
-    private static double Distance(TaskbarButton button, Rectangle bounds)
-    {
-        Point a = new(button.Bounds.Left + button.Bounds.Width / 2, button.Bounds.Top + button.Bounds.Height / 2);
-        Point b = new(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-        return button.Horizontal ? Math.Abs(a.X - b.X) : Math.Abs(a.Y - b.Y);
-    }
-
-    /// <summary>The windows in taskbar order, or null when some can't be told apart (<see cref="Problem"/>).</summary>
-    public IReadOnlyList<IntPtr>? WindowOrder => Problem is null ? WindowsInOrder() : null;
-
-    private List<IntPtr> WindowsInOrder() => Buttons.Where(b => b.IsWindow).Select(b => b.Window).ToList();
 
     /// <summary>The window whose button is at the point, or zero (a pinned app's button, or not a button).</summary>
     public IntPtr WindowAt(Point point) =>
@@ -254,14 +189,16 @@ internal sealed class TaskbarLayout
     public DropTarget? Drop(IntPtr dragged, Point point)
     {
         LayoutButton? source = Buttons.FirstOrDefault(b => b.Window == dragged && b.IsWindow);
-        if (source is null) return null;
+        if (source is null)
+            return null;
         TaskbarButton from = source.Button;
-        bool horizontal = from.Horizontal;
+        var horizontal = from.Horizontal;
 
         List<LayoutButton> bar = Buttons.Where(b => b.Button.Bar == from.Bar).ToList();
-        if (!IsOnBar(bar, point, horizontal)) return null;
+        if (!IsOnBar(bar, point, horizontal))
+            return null;
 
-        int along = horizontal ? point.X : point.Y;
+        var along = horizontal ? point.X : point.Y;
         List<LayoutButton> others = bar.Where(b => b.IsWindow && b.Window != dragged).ToList();
         LayoutButton? before = others.FirstOrDefault(b => Middle(b.Button) > along);
 
@@ -280,21 +217,95 @@ internal sealed class TaskbarLayout
             marker = Line(last.Button, leading: false);
         }
         else
-        {
             return new DropTarget(original, Line(from, leading: true), Changes: false);
-        }
 
         return new DropTarget(order, marker, Changes: !order.SequenceEqual(original));
     }
 
+    /// <summary>Whether the button stands for more than one window: some of the invisible entries next to it share its name.</summary>
+    private static bool IsCombined(IReadOnlyList<TaskbarButton> buttons, TaskbarButton button) =>
+        HiddenRun(buttons, buttons.ToList().IndexOf(button)) >= 2;
+
+    /// <summary>How many invisible entries with the button's name are right next to it, before or after.</summary>
+    private static int HiddenRun(IReadOnlyList<TaskbarButton> buttons, int at)
+    {
+        TaskbarButton button = buttons[at];
+        var count = 0;
+        for (var i = at - 1; i >= 0 && buttons[i].Hidden && buttons[i].Name == button.Name && buttons[i].Bar == button.Bar; i--)
+            count++;
+        for (var i = at + 1; i < buttons.Count && buttons[i].Hidden && buttons[i].Name == button.Name && buttons[i].Bar == button.Bar; i++)
+            count++;
+        return count;
+    }
+
+    /// <summary>
+    /// The combined buttons, each with its app's windows. A combined button's name is its app's ("Brave - 3 running
+    /// windows"), not a window's, so its windows are the app's that number of windows; when two apps have as many, the
+    /// one whose name (the end of its windows' titles, like "Visual Studio Code") is in the button's. An app whose
+    /// windows' titles all name it is never taken for a button that names another, even as the only one with that many
+    /// windows: a Brave window not known yet would otherwise give Brave's button VS Code's 3 windows.
+    /// </summary>
+    private static List<ButtonGroup> FindGroups(
+        IReadOnlyList<AppWindow> windows, IReadOnlyList<TaskbarButton> buttons, Func<AppWindow, string> groupOf)
+    {
+        var apps = windows.GroupBy(groupOf, StringComparer.OrdinalIgnoreCase).Select(g => g.ToList()).ToList();
+        var taken = new HashSet<int>();
+        var groups = new List<ButtonGroup>();
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            if (buttons[i].Hidden)
+                continue;
+            var count = HiddenRun(buttons, i);
+            if (count < 2)
+                continue;
+
+            var candidates = Enumerable.Range(0, apps.Count).Where(a => !taken.Contains(a) && apps[a].Count == count
+                && (NameOf(apps[a]) is not { } name || buttons[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase)
+                    || !apps[a].All(w => w.Title.EndsWith(" - " + name, StringComparison.Ordinal)))).ToList();
+            if (candidates.Count > 1)
+            {
+                var named = candidates.Where(a => NameOf(apps[a]) is { } name && buttons[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (named.Count == 1)
+                    candidates = named;
+            }
+            if (candidates.Count != 1)
+                continue;
+
+            taken.Add(candidates[0]);
+            groups.Add(new ButtonGroup(buttons[i], apps[candidates[0]].Select(w => w.Handle).ToList()));
+        }
+        return groups;
+    }
+
+    /// <summary>The windows in taskbar order, or null when some can't be told apart (<see cref="Problem"/>).</summary>
+    public IReadOnlyList<IntPtr>? WindowOrder => Problem is null ? WindowsInOrder() : null;
+
+    /// <summary>The app's name as its windows' titles end (" - Visual Studio Code"), or null.</summary>
+    private static string? NameOf(List<AppWindow> windows)
+    {
+        var title = windows[0].Title;
+        var dash = title.LastIndexOf(" - ", StringComparison.Ordinal);
+        return dash >= 0 ? title[(dash + 3)..].Trim() : null;
+    }
+
+    private static double Distance(TaskbarButton button, Rectangle bounds)
+    {
+        var a = new Point(button.Bounds.Left + button.Bounds.Width / 2, button.Bounds.Top + button.Bounds.Height / 2);
+        var b = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        return button.Horizontal ? Math.Abs(a.X - b.X) : Math.Abs(a.Y - b.Y);
+    }
+
+    private List<IntPtr> WindowsInOrder() => Buttons.Where(b => b.IsWindow).Select(b => b.Window).ToList();
+
     /// <summary>Whether the point is over the taskbar's row of buttons, give or take one button's thickness.</summary>
     private static bool IsOnBar(List<LayoutButton> bar, Point point, bool horizontal)
     {
-        if (bar.Count == 0) return false;
-        int near = horizontal ? bar.Min(b => b.Button.Bounds.Top) : bar.Min(b => b.Button.Bounds.Left);
-        int far = horizontal ? bar.Max(b => b.Button.Bounds.Bottom) : bar.Max(b => b.Button.Bounds.Right);
-        int slack = far - near;
-        int across = horizontal ? point.Y : point.X;
+        if (bar.Count == 0)
+            return false;
+        var near = horizontal ? bar.Min(b => b.Button.Bounds.Top) : bar.Min(b => b.Button.Bounds.Left);
+        var far = horizontal ? bar.Max(b => b.Button.Bounds.Bottom) : bar.Max(b => b.Button.Bounds.Right);
+        var slack = far - near;
+        var across = horizontal ? point.Y : point.X;
         return across >= near - slack && across <= far + slack;
     }
 
@@ -305,7 +316,7 @@ internal sealed class TaskbarLayout
     private static Rectangle Line(TaskbarButton button, bool leading)
     {
         Rectangle b = button.Bounds;
-        int half = MarkerThickness / 2;
+        var half = MarkerThickness / 2;
         return button.Horizontal
             ? new Rectangle((leading ? b.Left : b.Right) - half, b.Top, MarkerThickness, b.Height)
             : new Rectangle(b.Left, (leading ? b.Top : b.Bottom) - half, b.Width, MarkerThickness);
@@ -336,26 +347,21 @@ internal sealed class ThumbnailDrag(ThumbnailStrip strip, IntPtr dragged)
     /// <summary>The window that was after the dragged one when the drag began, or zero when it was last.</summary>
     public IntPtr OriginalNext => After(Strip.Group.Windows);
 
-    private IntPtr After(IReadOnlyList<IntPtr> order)
+    /// <summary>The pointer moved: over another thumbnail's place, the dragged one goes there. Whether anything moved.</summary>
+    public bool MoveTo(Point point)
     {
-        for (int i = 0; i < order.Count - 1; i++)
-            if (order[i] == Dragged) return order[i + 1];
-        return IntPtr.Zero;
+        if (Strip.SlotAt(point) is not { } slot)
+            return false;
+        var order = _live.Where(h => h != Dragged).ToList();
+        order.Insert(Math.Clamp(slot, 0, order.Count), Dragged);
+        if (order.SequenceEqual(_live))
+            return false;
+        _live = order;
+        return true;
     }
 
     /// <summary>The place the dragged thumbnail would take now.</summary>
     public Rectangle DraggedBounds => Strip.SlotBounds(_live.IndexOf(Dragged));
-
-    /// <summary>The pointer moved: over another thumbnail's place, the dragged one goes there. Whether anything moved.</summary>
-    public bool MoveTo(Point point)
-    {
-        if (Strip.SlotAt(point) is not { } slot) return false;
-        var order = _live.Where(h => h != Dragged).ToList();
-        order.Insert(Math.Clamp(slot, 0, order.Count), Dragged);
-        if (order.SequenceEqual(_live)) return false;
-        _live = order;
-        return true;
-    }
 
     /// <summary>The buttons to put back, one after another, to put the taskbar in the order shown.</summary>
     public List<IntPtr> ToReadd() => Taskbar.ToReadd(Strip.Group.Windows, _live);
@@ -364,7 +370,18 @@ internal sealed class ThumbnailDrag(ThumbnailStrip strip, IntPtr dragged)
     public List<IntPtr> FullOrder(IReadOnlyList<IntPtr> savedOrder)
     {
         var members = new HashSet<IntPtr>(_live);
-        int next = 0;
+        var next = 0;
         return savedOrder.Select(h => members.Contains(h) && next < _live.Count ? _live[next++] : h).ToList();
+    }
+
+    private IntPtr After(IReadOnlyList<IntPtr> order)
+    {
+        for (var i = 0; i < order.Count - 1; i++)
+        {
+            if (order[i] == Dragged)
+                return order[i + 1];
+        }
+
+        return IntPtr.Zero;
     }
 }

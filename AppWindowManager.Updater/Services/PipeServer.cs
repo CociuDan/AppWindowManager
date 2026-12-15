@@ -74,9 +74,7 @@ internal static class PipeServer
 
                 var line = await reader.ReadLineAsync(stop);
                 if (line is null || line.Length > MaxLineLength)
-                {
                     return;
-                }
 
                 var reply = await handle(line.Trim(), IdentifyClient(pipe), stop);
                 await writer.WriteLineAsync(reply.AsMemory(), stop);
@@ -92,9 +90,7 @@ internal static class PipeServer
     {
         if (!NativeMethods.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var processId)
             || !NativeMethods.ProcessIdToSessionId(processId, out var sessionId))
-        {
             return new PipeClient(uint.MaxValue, null);
-        }
 
         string? path = null;
         try

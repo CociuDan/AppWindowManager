@@ -35,9 +35,7 @@ internal static class AppUninstaller
 
         progress.Report(0.8);
         if (installFolder is not null)
-        {
             InstalledFiles.Remove(installFolder);
-        }
 
         progress.Report(1);
     }
@@ -52,8 +50,6 @@ internal static class AppUninstaller
         if (self is not null
             && Path.GetFileName(self).StartsWith(App.TemporaryUninstallerPrefix, StringComparison.OrdinalIgnoreCase)
             && string.Equals(Path.GetDirectoryName(self), Path.TrimEndingDirectorySeparator(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase))
-        {
             NativeMethods.MoveFileEx(self, null, NativeMethods.MoveFileDelayUntilReboot);
-        }
     }
 }

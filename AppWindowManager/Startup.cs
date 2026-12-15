@@ -19,7 +19,7 @@ internal static class Startup
     {
         get
         {
-            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(InstallLayout.RunKeyPath);
+            using var key = Registry.CurrentUser.OpenSubKey(InstallLayout.RunKeyPath);
             return key?.GetValue(InstallLayout.RunValueName) is string value && value.Length > 0;
         }
     }
@@ -28,7 +28,7 @@ internal static class Startup
     public static void Set(bool enabled)
     {
         Write(enabled);
-        using RegistryKey own = Registry.CurrentUser.CreateSubKey(InstallLayout.UserKeyPath);
+        using var own = Registry.CurrentUser.CreateSubKey(InstallLayout.UserKeyPath);
         own.SetValue(ChosenValue, 1, RegistryValueKind.DWord);
     }
 
@@ -42,10 +42,12 @@ internal static class Startup
         {
             if (IsEnabled)
             {
-                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(InstallLayout.RunKeyPath);
-                if (key?.GetValue(InstallLayout.RunValueName) as string != Command) Write(true);
+                using var key = Registry.CurrentUser.OpenSubKey(InstallLayout.RunKeyPath);
+                if (key?.GetValue(InstallLayout.RunValueName) as string != Command)
+                    Write(true);
             }
-            else if (InstallLayout.IsInstalledApp() && !HasChosen) Write(true);
+            else if (InstallLayout.IsInstalledApp() && !HasChosen)
+                Write(true);
         }
         catch (Exception ex)
         {
@@ -57,16 +59,18 @@ internal static class Startup
     {
         get
         {
-            using RegistryKey? own = Registry.CurrentUser.OpenSubKey(InstallLayout.UserKeyPath);
+            using var own = Registry.CurrentUser.OpenSubKey(InstallLayout.UserKeyPath);
             return own?.GetValue(ChosenValue) is not null;
         }
     }
 
     private static void Write(bool enabled)
     {
-        using RegistryKey run = Registry.CurrentUser.CreateSubKey(InstallLayout.RunKeyPath);
-        if (enabled) run.SetValue(InstallLayout.RunValueName, Command);
-        else run.DeleteValue(InstallLayout.RunValueName, throwOnMissingValue: false);
+        using var run = Registry.CurrentUser.CreateSubKey(InstallLayout.RunKeyPath);
+        if (enabled)
+            run.SetValue(InstallLayout.RunValueName, Command);
+        else
+            run.DeleteValue(InstallLayout.RunValueName, throwOnMissingValue: false);
         Log.Info($"Start with Windows: {(enabled ? "on" : "off")}.");
     }
 }

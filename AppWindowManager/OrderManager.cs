@@ -55,7 +55,7 @@ internal sealed class OrderManager : IDisposable
     {
         _store = store;
         _syncTimer.Tick += (_, _) => { _syncTimer.Stop(); Sync(); };
-        _learnTimer.Tick += async (_, _) => await OnTickAsync();
+        _learnTimer.Tick += (_, _) => Log.Start(OnTickAsync, "Reading the taskbar's order");
     }
 
     public Settings Settings => _state.Settings;
@@ -66,11 +66,12 @@ internal sealed class OrderManager : IDisposable
         DateTime now = DateTime.UtcNow;
 
         List<AppWindow> windows = ReadWindows();
-        foreach (var (handle, id) in Matching.MatchWindowsToEntries(windows, _state.Entries)) _map[handle] = id;
+        foreach (var (handle, id) in Matching.MatchWindowsToEntries(windows, _state.Entries))
+            _map[handle] = id;
         List<AppWindow> added = Ordering.EnsureEntries(windows, _state.Entries, _map, now);
         UpdateConfirmed(windows);
         Ordering.RefreshFingerprints(windows.Where(w => !_unconfirmed.Contains(w.Handle)), _state.Entries, _map, now);
-        int dropped = Ordering.DropStale(_state.Entries, _map.Values, now - ForgetAfter);
+        var dropped = Ordering.DropStale(_state.Entries, _map.Values, now - ForgetAfter);
         Save();
 
         Log.Info($"Started: {windows.Count} windows open, {windows.Count - added.Count} recognised, {added.Count} new; " +
@@ -81,140 +82,14 @@ internal sealed class OrderManager : IDisposable
         _ = ApplyAsync("start");
     }
 
-    // ---- Watching windows -------------------------------------------------------------------
-
-    private void OnWindowEvent(IntPtr hwnd, uint eventType)
-    {
-        bool known = _map.ContainsKey(hwnd);
-        bool gone = eventType is NativeMethods.EVENT_OBJECT_DESTROY or NativeMethods.EVENT_OBJECT_HIDE;
-        if (gone)
-        {
-            if (known) ScheduleSync();
-            return;
-        }
-
-        // A window that just opened and got its real title may be another of its app's remembered windows, and so may
-        // one whose slot isn't confirmed by its title yet, such as Word's start screen once a document opens in it.
-        if (known)
-        {
-            if (WindowEvents.IsNameChange(eventType) && (IsSettling(hwnd) || _unconfirmed.Contains(hwnd))) ScheduleSync();
-            return;
-        }
-
-        // Shown, uncloaked or renamed: only a window that newly gets a taskbar button matters. (A window shown with no
-        // title yet is noticed when it gets one.)
-        if (AppWindows.TryDescribe(hwnd) is { } window && !IsIgnored(window.ExePath)) ScheduleSync();
-    }
-
-    private void ScheduleSync()
-    {
-        _syncTimer.Stop();
-        _syncTimer.Start();
-    }
-
-    /// <summary>
-    /// Catches up with the windows that opened and closed: reopened ones take their slots, new ones go last. Windows that
-    /// opened in the last <see cref="SettleTime"/> are matched again with their current titles each time.
-    /// </summary>
-    private void Sync()
-    {
-        if (_busy) { _rerunSync = true; return; }
-        DateTime now = DateTime.UtcNow;
-
-        // Closed windows: their slots stay, free for the window when it comes back.
-        var previous = _open.ToDictionary(w => w.Handle);
-        List<AppWindow> windows = ReadWindows();
-        var openHandles = windows.Select(w => w.Handle).ToHashSet();
-        foreach (IntPtr handle in _map.Keys.Where(h => !openHandles.Contains(h)).ToList())
-        {
-            if (previous.TryGetValue(handle, out AppWindow? closed)) Log.Info($"Closed: {Describe(closed)}");
-            _provisional.Remove(_map[handle]); // a slot made for it while settling is a real one now
-            _map.Remove(handle);
-            _openedAt.Remove(handle);
-            _unconfirmed.Remove(handle);
-        }
-
-        List<AppWindow> fresh = windows.Where(w => !_map.ContainsKey(w.Handle)).ToList();
-        foreach (AppWindow window in fresh) _openedAt[window.Handle] = now;
-
-        bool moved = false;
-        List<AppWindow> settling = windows.Where(w => _openedAt.ContainsKey(w.Handle)).ToList();
-        if (settling.Count > 0)
-        {
-            var before = settling.ToDictionary(w => w.Handle, w => _map.GetValueOrDefault(w.Handle));
-            moved = Ordering.Rematch(settling, _state.Entries, _map, _provisional, now);
-            foreach (AppWindow window in settling)
-            {
-                string id = _map[window.Handle];
-                if (before[window.Handle] == id) continue;
-                string what = _provisional.Contains(id) ? "New" : before[window.Handle] is null ? "Reopened" : "Recognised again";
-                Log.Info($"{what}: {Describe(window)}");
-            }
-        }
-
-        // Settled windows whose title didn't fit their slot: one whose title now clearly fits a free slot of its app
-        // takes that slot. That's how a document opened later from Word's start screen, or reopened from Word's
-        // recovery pane, finds its place.
-        foreach (AppWindow window in windows.Where(w => _unconfirmed.Contains(w.Handle) && !IsSettling(w.Handle)))
-        {
-            if (!Ordering.MoveToBetterSlot(window, _state.Entries, _map)) continue;
-            Log.Info($"Found its place by its new title: {Describe(window)}");
-            moved = true;
-        }
-        UpdateConfirmed(windows.Where(w => IsSettling(w.Handle) || _unconfirmed.Contains(w.Handle)));
-
-        // A slot keeps the title it's matched by while its window is settling or unconfirmed.
-        Ordering.RefreshFingerprints(windows.Where(w => !_unconfirmed.Contains(w.Handle) &&
-                (!IsSettling(w.Handle) || _provisional.Contains(_map[w.Handle]))),
-            _state.Entries, _map, now);
-        Save();
-
-        if (moved) _ = ApplyAsync(fresh.Count > 0 ? "windows opened" : "windows recognised");
-        else RefreshLayout();
-    }
-
-    private void UpdateConfirmed(IEnumerable<AppWindow> windows)
-    {
-        foreach (AppWindow window in windows)
-        {
-            if (Ordering.IsConfirmed(window, _state.Entries, _map, _provisional)) _unconfirmed.Remove(window.Handle);
-            else _unconfirmed.Add(window.Handle);
-        }
-    }
-
-    private bool IsSettling(IntPtr handle) =>
-        _openedAt.TryGetValue(handle, out DateTime openedAt) && DateTime.UtcNow - openedAt < SettleTime;
-
-    /// <summary>Windows open for longer than <see cref="SettleTime"/> keep their slots; their slots take their current titles.</summary>
-    private void FinishSettling()
-    {
-        List<IntPtr> settled = _openedAt.Keys.Where(h => !IsSettling(h)).ToList();
-        if (settled.Count == 0) return;
-        foreach (IntPtr handle in settled)
-        {
-            _openedAt.Remove(handle);
-            if (_map.TryGetValue(handle, out string? id)) _provisional.Remove(id);
-        }
-        var done = settled.Where(h => !_unconfirmed.Contains(h)).ToHashSet();
-        Ordering.RefreshFingerprints(_open.Where(w => done.Contains(w.Handle)), _state.Entries, _map, DateTime.UtcNow);
-        Save();
-    }
-
-    private List<AppWindow> ReadWindows()
-    {
-        _open = AppWindows.Enumerate().Where(w => !IsIgnored(w.ExePath)).ToList();
-        return _open;
-    }
-
-    private bool IsIgnored(string exePath) =>
-        _state.Settings.IgnoredApps.Contains(exePath, StringComparer.OrdinalIgnoreCase);
-
-    // ---- Applying the order -----------------------------------------------------------------
-
     /// <summary>Moves the open windows' taskbar buttons into the saved order.</summary>
     public async Task ApplyAsync(string reason)
     {
-        if (_busy) { _pendingApply = reason; return; }
+        if (_busy)
+        {
+            _pendingApply = reason;
+            return;
+        }
         _busy = true;
         try
         {
@@ -222,7 +97,7 @@ internal sealed class OrderManager : IDisposable
             List<IntPtr> desired = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
             ReorderMethod method = _state.Settings.ReorderMethod;
 
-            string result = await Task.Run(() => Taskbar.Reorder(desired, method, () => ReadTaskbarOrder(desired)));
+            var result = await Task.Run(() => Taskbar.Reorder(desired, method, () => ReadTaskbarOrder(desired)));
             Log.Info($"Applied the order ({reason}, {desired.Count} windows): {result}.");
         }
         catch (Exception ex)
@@ -240,19 +115,195 @@ internal sealed class OrderManager : IDisposable
         RunPendingSync();
     }
 
+    /// <summary>After Explorer restarts, the taskbar adds every button back in an order of its own.</summary>
+    public async Task OnTaskbarRecreatedAsync()
+    {
+        Log.Info("The taskbar was recreated (Explorer restarted).");
+        await Task.Delay(3000);
+        await ApplyAsync("taskbar recreated");
+    }
+
+    /// <summary>Reads the layout afresh, as a button is pressed, after windows open or close, and after a reorder.</summary>
+    public void RefreshLayout() => Log.Start(RefreshLayoutAsync, "Reading the taskbar");
+
+    /// <summary>
+    /// A button was dragged to a new place: saves the windows' new order and, unless they're in it already (a
+    /// thumbnail's are moved as it's dragged), moves the buttons to match.
+    /// </summary>
+    public void OnDropped(IReadOnlyList<IntPtr> order, bool applied)
+    {
+        List<IntPtr> known = order.Where(_map.ContainsKey).ToList();
+        if (known.Count < 2)
+            return;
+        _state.Entries = Ordering.ReorderOpenEntries(_state.Entries, known, _map);
+        Save();
+        if (applied)
+        {
+            Log.Info("Order set by dragging a thumbnail.");
+            _lastApply = DateTime.UtcNow;
+            // The thumbnails are in the new order already, so the next drag goes by it straight away.
+            _layoutChanges++;
+            _layout = _layout.WithOrder(order);
+            RefreshLayout();
+        }
+        else
+        {
+            Log.Info("Order set by dragging a button on the taskbar.");
+            _ = ApplyAsync("dragged on the taskbar");
+        }
+    }
+
+    private void OnWindowEvent(IntPtr hwnd, uint eventType)
+    {
+        var known = _map.ContainsKey(hwnd);
+        var gone = eventType is NativeMethods.EVENT_OBJECT_DESTROY or NativeMethods.EVENT_OBJECT_HIDE;
+        if (gone)
+        {
+            if (known)
+                ScheduleSync();
+            return;
+        }
+
+        // A window that just opened and got its real title may be another of its app's remembered windows, and so may
+        // one whose slot isn't confirmed by its title yet, such as Word's start screen once a document opens in it.
+        if (known)
+        {
+            if (WindowEvents.IsNameChange(eventType) && (IsSettling(hwnd) || _unconfirmed.Contains(hwnd)))
+                ScheduleSync();
+            return;
+        }
+
+        // Shown, uncloaked or renamed: only a window that newly gets a taskbar button matters. (A window shown with no
+        // title yet is noticed when it gets one.)
+        if (AppWindows.TryDescribe(hwnd) is { } window && !IsIgnored(window.ExePath))
+            ScheduleSync();
+    }
+
+    private void ScheduleSync()
+    {
+        _syncTimer.Stop();
+        _syncTimer.Start();
+    }
+
+    /// <summary>
+    /// Catches up with the windows that opened and closed: reopened ones take their slots, new ones go last. Windows that
+    /// opened in the last <see cref="SettleTime"/> are matched again with their current titles each time.
+    /// </summary>
+    private void Sync()
+    {
+        if (_busy)
+        {
+            _rerunSync = true;
+            return;
+        }
+        DateTime now = DateTime.UtcNow;
+
+        // Closed windows: their slots stay, free for the window when it comes back.
+        var previous = _open.ToDictionary(w => w.Handle);
+        List<AppWindow> windows = ReadWindows();
+        var openHandles = windows.Select(w => w.Handle).ToHashSet();
+        foreach (var handle in _map.Keys.Where(h => !openHandles.Contains(h)).ToList())
+        {
+            if (previous.TryGetValue(handle, out var closed))
+                Log.Info($"Closed: {Describe(closed)}");
+            _provisional.Remove(_map[handle]); // a slot made for it while settling is a real one now
+            _map.Remove(handle);
+            _openedAt.Remove(handle);
+            _unconfirmed.Remove(handle);
+        }
+
+        List<AppWindow> fresh = windows.Where(w => !_map.ContainsKey(w.Handle)).ToList();
+        foreach (AppWindow window in fresh)
+            _openedAt[window.Handle] = now;
+
+        var moved = false;
+        List<AppWindow> settling = windows.Where(w => _openedAt.ContainsKey(w.Handle)).ToList();
+        if (settling.Count > 0)
+        {
+            var before = settling.ToDictionary(w => w.Handle, w => _map.GetValueOrDefault(w.Handle));
+            moved = Ordering.Rematch(settling, _state.Entries, _map, _provisional, now);
+            foreach (AppWindow window in settling)
+            {
+                var id = _map[window.Handle];
+                if (before[window.Handle] == id)
+                    continue;
+                var what = _provisional.Contains(id) ? "New" : before[window.Handle] is null ? "Reopened" : "Recognised again";
+                Log.Info($"{what}: {Describe(window)}");
+            }
+        }
+
+        // Settled windows whose title didn't fit their slot: one whose title now clearly fits a free slot of its app
+        // takes that slot. That's how a document opened later from Word's start screen, or reopened from Word's
+        // recovery pane, finds its place.
+        foreach (AppWindow window in windows.Where(w => _unconfirmed.Contains(w.Handle) && !IsSettling(w.Handle)))
+        {
+            if (!Ordering.MoveToBetterSlot(window, _state.Entries, _map))
+                continue;
+            Log.Info($"Found its place by its new title: {Describe(window)}");
+            moved = true;
+        }
+        UpdateConfirmed(windows.Where(w => IsSettling(w.Handle) || _unconfirmed.Contains(w.Handle)));
+
+        // A slot keeps the title it's matched by while its window is settling or unconfirmed.
+        Ordering.RefreshFingerprints(windows.Where(w => !_unconfirmed.Contains(w.Handle) &&
+                (!IsSettling(w.Handle) || _provisional.Contains(_map[w.Handle]))),
+            _state.Entries, _map, now);
+        Save();
+
+        if (moved)
+            _ = ApplyAsync(fresh.Count > 0 ? "windows opened" : "windows recognised");
+        else
+            RefreshLayout();
+    }
+
+    private void UpdateConfirmed(IEnumerable<AppWindow> windows)
+    {
+        foreach (AppWindow window in windows)
+        {
+            if (Ordering.IsConfirmed(window, _state.Entries, _map, _provisional))
+                _unconfirmed.Remove(window.Handle);
+            else
+                _unconfirmed.Add(window.Handle);
+        }
+    }
+
+    private bool IsSettling(IntPtr handle) =>
+        _openedAt.TryGetValue(handle, out var openedAt) && DateTime.UtcNow - openedAt < SettleTime;
+
+    /// <summary>Windows open for longer than <see cref="SettleTime"/> keep their slots; their slots take their current titles.</summary>
+    private void FinishSettling()
+    {
+        List<IntPtr> settled = _openedAt.Keys.Where(h => !IsSettling(h)).ToList();
+        if (settled.Count == 0)
+            return;
+        foreach (var handle in settled)
+        {
+            _openedAt.Remove(handle);
+            if (_map.TryGetValue(handle, out var id))
+                _provisional.Remove(id);
+        }
+        var done = settled.Where(h => !_unconfirmed.Contains(h)).ToHashSet();
+        Ordering.RefreshFingerprints(_open.Where(w => done.Contains(w.Handle)), _state.Entries, _map, DateTime.UtcNow);
+        Save();
+    }
+
+    private List<AppWindow> ReadWindows()
+    {
+        _open = AppWindows.Enumerate().Where(w => !IsIgnored(w.ExePath)).ToList();
+        return _open;
+    }
+
+    private bool IsIgnored(string exePath) =>
+        _state.Settings.IgnoredApps.Contains(exePath, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The taskbar's buttons as last read, with their windows. Read by the drag hook's thread.</summary>
+    public TaskbarLayout Layout => _layout;
+
     /// <summary>The windows' handles in taskbar order, with their current titles; null when it can't be read.</summary>
     private static IReadOnlyList<IntPtr>? ReadTaskbarOrder(IEnumerable<IntPtr> handles)
     {
         List<AppWindow> windows = handles.Select(AppWindows.TryDescribe).OfType<AppWindow>().ToList();
         return Taskbar.TryGetOrder(windows, out _, out _)?.Select(w => w.Handle).ToList();
-    }
-
-    /// <summary>After Explorer restarts, the taskbar adds every button back in an order of its own.</summary>
-    public async void OnTaskbarRecreated()
-    {
-        Log.Info("The taskbar was recreated (Explorer restarted).");
-        await Task.Delay(3000);
-        await ApplyAsync("taskbar recreated");
     }
 
     private void RunPendingSync()
@@ -269,18 +320,14 @@ internal sealed class OrderManager : IDisposable
         }
     }
 
-    // ---- Reading the taskbar: learning the order, and the layout for dragging -----------------
-
-    /// <summary>The taskbar's buttons as last read, with their windows. Read by the drag hook's thread.</summary>
-    public TaskbarLayout Layout => _layout;
-
     /// <summary>
     /// Every few seconds: reads the taskbar's buttons, for dragging, and, when each window has its own button and their
     /// order differs from the saved one (buttons moved some other way, such as by another tool), saves it.
     /// </summary>
     private async Task OnTickAsync()
     {
-        if (_busy || _syncTimer.Enabled) return;
+        if (_busy || _syncTimer.Enabled)
+            return;
         FinishSettling();
 
         List<AppWindow> windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle)).ToList();
@@ -296,16 +343,17 @@ internal sealed class OrderManager : IDisposable
         }
 
         // While windows settle, or just after a reorder, their buttons are still being put in place.
-        bool canLearn = _settled && _openedAt.Count == 0 && DateTime.UtcNow - _lastApply >= QuietAfterApply && windows.Count >= 2;
+        var canLearn = _settled && _openedAt.Count == 0 && DateTime.UtcNow - _lastApply >= QuietAfterApply && windows.Count >= 2;
         if (canLearn && layout.WindowOrder is null)
         {
-            if (layout.Problem != _lastProblem) Log.Info($"Can't learn the taskbar's order: {layout.Problem} ({layout.Detail}).");
+            if (layout.Problem != _lastProblem)
+                Log.Info($"Can't learn the taskbar's order: {layout.Problem} ({layout.Detail}).");
             _lastProblem = layout.Problem;
         }
         else if (canLearn && layout.WindowOrder is { } taskbar)
         {
             _lastProblem = null;
-            bool stillOpen = taskbar.All(_map.ContainsKey);
+            var stillOpen = taskbar.All(_map.ContainsKey);
             List<IntPtr> saved = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
             // A new order set while the taskbar was being read, such as by a drop, wins over what was read.
             if (stillOpen && _pendingApply is null && !taskbar.SequenceEqual(saved))
@@ -319,8 +367,15 @@ internal sealed class OrderManager : IDisposable
         RunPendingSync();
     }
 
-    /// <summary>Reads the layout afresh, as a button is pressed, after windows open or close, and after a reorder.</summary>
-    public async void RefreshLayout()
+    private bool _readLayoutAgain;
+
+    // Counts the changes made to the layout without reading it (a thumbnail dropped): a read begun before one is out of date.
+    private int _layoutChanges;
+
+    /// <summary>The DLL in Explorer, when it's there, for the order a combined button's thumbnails are really in.</summary>
+    public Func<TaskbarHook?>? Hook { get; set; }
+
+    private async Task RefreshLayoutAsync()
     {
         // Asked while it's being read: read again once that's done, as what changed may have been read already.
         if (_readingLayout)
@@ -345,19 +400,11 @@ internal sealed class OrderManager : IDisposable
         }
     }
 
-    private bool _readLayoutAgain;
-
-    // Counts the changes made to the layout without reading it (a thumbnail dropped): a read begun before one is out of date.
-    private int _layoutChanges;
-
-    /// <summary>The DLL in Explorer, when it's there, for the order a combined button's thumbnails are really in.</summary>
-    public Func<TaskbarHook?>? Hook { get; set; }
-
     private async Task<TaskbarLayout> ReadLayoutAsync(List<AppWindow> windows)
     {
         // In their saved order, which is the order of a combined button's thumbnails once the buttons are put in it.
         List<AppWindow> inOrder = Ordering.InSavedOrder(windows, _state.Entries, _map).ToList();
-        int changes = _layoutChanges;
+        var changes = _layoutChanges;
         TaskbarLayout layout = await Task.Run(() =>
         {
             try
@@ -371,38 +418,13 @@ internal sealed class OrderManager : IDisposable
                 return TaskbarLayout.Failed($"{ex.GetType().Name}: {ex.Message}");
             }
         });
-        if (changes == _layoutChanges) _layout = layout;
+        if (changes == _layoutChanges)
+            _layout = layout;
         return layout;
     }
 
     /// <summary>What the taskbar groups the window's button under: the AppUserModelID it set, or else its app.</summary>
     private static string GroupOf(AppWindow window) => NativeMethods.AppIdOf(window.Handle) ?? window.ExePath;
-
-    /// <summary>
-    /// A button was dragged to a new place: saves the windows' new order and, unless they're in it already (a
-    /// thumbnail's are moved as it's dragged), moves the buttons to match.
-    /// </summary>
-    public void OnDropped(IReadOnlyList<IntPtr> order, bool applied)
-    {
-        List<IntPtr> known = order.Where(_map.ContainsKey).ToList();
-        if (known.Count < 2) return;
-        _state.Entries = Ordering.ReorderOpenEntries(_state.Entries, known, _map);
-        Save();
-        if (applied)
-        {
-            Log.Info("Order set by dragging a thumbnail.");
-            _lastApply = DateTime.UtcNow;
-            // The thumbnails are in the new order already, so the next drag goes by it straight away.
-            _layoutChanges++;
-            _layout = _layout.WithOrder(order);
-            RefreshLayout();
-        }
-        else
-        {
-            Log.Info("Order set by dragging a button on the taskbar.");
-            _ = ApplyAsync("dragged on the taskbar");
-        }
-    }
 
     private void Save() => _store.Save(_state);
 

@@ -85,7 +85,7 @@ public class OrderingTests
             new() { Id = "closed-recent", ExePath = Notepad, LastSeen = Now.AddDays(-5) },
         };
 
-        int dropped = Ordering.DropStale(entries, ["open-old"], Now.AddDays(-60));
+        var dropped = Ordering.DropStale(entries, ["open-old"], Now.AddDays(-60));
 
         Assert.Equal(1, dropped);
         Assert.Equal(["open-old", "closed-recent"], entries.Select(e => e.Id));
@@ -112,12 +112,12 @@ public class RematchTests
         AppWindow second = TestWindows.Window(2, Code, "Visual Studio Code");
 
         Assert.True(Ordering.Rematch([first, second], entries, map, provisional, Now));
-        string firstGuess = map[first.Handle];
+        var firstGuess = map[first.Handle];
 
         // The titles load the other way round from the first guess.
-        string firstTitle = firstGuess == "alpha" ? "b.cs - Beta - Visual Studio Code" : "a.cs - Alpha - Visual Studio Code";
-        string secondTitle = firstGuess == "alpha" ? "a.cs - Alpha - Visual Studio Code" : "b.cs - Beta - Visual Studio Code";
-        bool changed = Ordering.Rematch(
+        var firstTitle = firstGuess == "alpha" ? "b.cs - Beta - Visual Studio Code" : "a.cs - Alpha - Visual Studio Code";
+        var secondTitle = firstGuess == "alpha" ? "a.cs - Alpha - Visual Studio Code" : "b.cs - Beta - Visual Studio Code";
+        var changed = Ordering.Rematch(
             [first with { Title = firstTitle }, second with { Title = secondTitle }], entries, map, provisional, Now);
 
         Assert.True(changed);
@@ -136,7 +136,7 @@ public class RematchTests
 
         Ordering.Rematch([window], entries, map, provisional, Now);
 
-        string made = Assert.Single(provisional);
+        var made = Assert.Single(provisional);
         Assert.Equal(made, map[window.Handle]);
         Assert.Equal(2, entries.Count);
         Assert.Equal(made, entries[1].Id); // new slots go last
@@ -172,12 +172,6 @@ public class RematchTests
 public class LateMoveTests
 {
     private const string Word = @"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE";
-
-    private static List<Entry> WordSlots() =>
-    [
-        TestWindows.Entry("report", Word, "Report.docx - Word"),
-        TestWindows.Entry("budget", Word, "Budget.docx - Word"),
-    ];
 
     [Fact]
     public void TheStartScreenIsntConfirmedInTheSlotItTook()
@@ -232,4 +226,10 @@ public class LateMoveTests
         Assert.False(Ordering.MoveToBetterSlot(TestWindows.Window(1, Word, "Budget.docx - Word"), entries, map));
         Assert.Equal("report", map[new IntPtr(1)]);
     }
+
+    private static List<Entry> WordSlots() =>
+    [
+        TestWindows.Entry("report", Word, "Report.docx - Word"),
+        TestWindows.Entry("budget", Word, "Budget.docx - Word"),
+    ];
 }

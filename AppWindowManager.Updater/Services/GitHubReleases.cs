@@ -26,9 +26,7 @@ public sealed class GitHubReleases : IDisposable
 
         // The repository is private, so its releases need the token. Builds made elsewhere have none.
         if (ReadToken() is { } token)
-        {
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
     }
 
     /// <summary>
@@ -45,9 +43,7 @@ public sealed class GitHubReleases : IDisposable
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
         var version = json.RootElement.GetProperty("tag_name").GetString()?.TrimStart('v', 'V');
         if (string.IsNullOrEmpty(version))
-        {
             return null;
-        }
 
         var notes = json.RootElement.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
             ? body.GetString() ?? ""
@@ -60,9 +56,7 @@ public sealed class GitHubReleases : IDisposable
                 && digest.GetString() is { } value
                 && value.StartsWith(DigestPrefix, StringComparison.OrdinalIgnoreCase)
                 && asset.GetProperty("url").GetString() is { } url)
-            {
                 return new ReleaseSetup(version, url, value[DigestPrefix.Length..].ToLowerInvariant(), notes);
-            }
         }
 
         return null;
@@ -73,9 +67,7 @@ public sealed class GitHubReleases : IDisposable
     {
         var release = await LatestAsync(cancel);
         if (release is null)
-        {
             return null;
-        }
 
         return (release.Version, await ReleaseNotesAsync(release, cancel));
     }
@@ -86,63 +78,6 @@ public sealed class GitHubReleases : IDisposable
             ? CommitSummariesAsync(baseRef, headRef, cancel)
             : Task.FromResult(release.Notes);
 
-    private async Task<string> CommitSummariesAsync(string baseRef, string headRef, CancellationToken cancel)
-    {
-        var compareUrl = $"{ApiUrl}/compare/{Uri.EscapeDataString(baseRef)}...{Uri.EscapeDataString(headRef)}";
-        using var request = new HttpRequestMessage(HttpMethod.Get, compareUrl);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        using var response = await _http.SendAsync(request, cancel);
-        response.EnsureSuccessStatusCode();
-
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
-        var summaries = new List<string>();
-        foreach (var item in json.RootElement.GetProperty("commits").EnumerateArray())
-        {
-            var message = item.GetProperty("commit").GetProperty("message").GetString();
-            var summary = message?.Split('\n', 2)[0].Trim();
-            if (!string.IsNullOrEmpty(summary))
-            {
-                summaries.Add($"- {summary}");
-            }
-        }
-
-        return summaries.Count > 0
-            ? string.Join(Environment.NewLine, summaries)
-            : "No commit summaries are available for this release.";
-    }
-
-    private static bool TryGetCompareRefs(string notes, out string baseRef, out string headRef)
-    {
-        baseRef = "";
-        headRef = "";
-        var line = notes.Trim();
-        if (!line.StartsWith(CompareNotesPrefix, StringComparison.Ordinal)
-            || line.Contains('\n'))
-        {
-            return false;
-        }
-
-        var link = line[CompareNotesPrefix.Length..].Trim();
-        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps
-            || uri.Host != "github.com"
-            || !uri.AbsolutePath.StartsWith(ComparePathPrefix, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var refs = uri.AbsolutePath[ComparePathPrefix.Length..];
-        var separator = refs.IndexOf("...", StringComparison.Ordinal);
-        if (separator <= 0 || separator + 3 >= refs.Length)
-        {
-            return false;
-        }
-
-        baseRef = Uri.UnescapeDataString(refs[..separator]);
-        headRef = Uri.UnescapeDataString(refs[(separator + 3)..]);
-        return !baseRef.Contains('/') && !headRef.Contains('/');
-    }
-
     /// <summary>
     /// Downloads the installer to the file, replacing whatever was there, unless it's already this one.
     /// Throws if the download doesn't match GitHub's checksum.
@@ -150,9 +85,7 @@ public sealed class GitHubReleases : IDisposable
     public async Task DownloadAsync(ReleaseSetup setup, string path, CancellationToken cancel)
     {
         if (await MatchesAsync(path, setup.Sha256, cancel))
-        {
             return;
-        }
 
         // Asked for through the API, as the repository is private. GitHub sends it from its file storage.
         var partial = path + ".partial";
@@ -178,12 +111,59 @@ public sealed class GitHubReleases : IDisposable
     public static async Task<bool> MatchesAsync(string path, string sha256, CancellationToken cancel)
     {
         if (!File.Exists(path))
-        {
             return false;
-        }
 
         await using var file = File.OpenRead(path);
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(file, cancel)) == sha256;
+    }
+
+    private async Task<string> CommitSummariesAsync(string baseRef, string headRef, CancellationToken cancel)
+    {
+        var compareUrl = $"{ApiUrl}/compare/{Uri.EscapeDataString(baseRef)}...{Uri.EscapeDataString(headRef)}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, compareUrl);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        using var response = await _http.SendAsync(request, cancel);
+        response.EnsureSuccessStatusCode();
+
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
+        var summaries = new List<string>();
+        foreach (var item in json.RootElement.GetProperty("commits").EnumerateArray())
+        {
+            var message = item.GetProperty("commit").GetProperty("message").GetString();
+            var summary = message?.Split('\n', 2)[0].Trim();
+            if (!string.IsNullOrEmpty(summary))
+                summaries.Add($"- {summary}");
+        }
+
+        return summaries.Count > 0
+            ? string.Join(Environment.NewLine, summaries)
+            : "No commit summaries are available for this release.";
+    }
+
+    private static bool TryGetCompareRefs(string notes, out string baseRef, out string headRef)
+    {
+        baseRef = "";
+        headRef = "";
+        var line = notes.Trim();
+        if (!line.StartsWith(CompareNotesPrefix, StringComparison.Ordinal)
+            || line.Contains('\n'))
+            return false;
+
+        var link = line[CompareNotesPrefix.Length..].Trim();
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || uri.Host != "github.com"
+            || !uri.AbsolutePath.StartsWith(ComparePathPrefix, StringComparison.Ordinal))
+            return false;
+
+        var refs = uri.AbsolutePath[ComparePathPrefix.Length..];
+        var separator = refs.IndexOf("...", StringComparison.Ordinal);
+        if (separator <= 0 || separator + 3 >= refs.Length)
+            return false;
+
+        baseRef = Uri.UnescapeDataString(refs[..separator]);
+        headRef = Uri.UnescapeDataString(refs[(separator + 3)..]);
+        return !baseRef.Contains('/') && !headRef.Contains('/');
     }
 
     private static string? ReadToken() =>

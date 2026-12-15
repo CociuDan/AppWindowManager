@@ -20,9 +20,7 @@ public static class UpdaterLog
             {
                 var file = new FileInfo(FilePath);
                 if (file.Exists && file.Length > MaxBytes)
-                {
                     file.Delete();
-                }
 
                 // To the millisecond, so how long each step of an update takes can be read from it.
                 File.AppendAllText(FilePath, $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff} {message}{Environment.NewLine}");

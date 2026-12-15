@@ -28,9 +28,7 @@ internal static class FolderSwap
         DeleteIfThere(oldFolder);
 
         if (Directory.Exists(folder))
-        {
             Move(folder, oldFolder);
-        }
 
         try
         {
@@ -39,9 +37,7 @@ internal static class FolderSwap
         catch (Exception)
         {
             if (Directory.Exists(oldFolder))
-            {
                 Move(oldFolder, folder);
-            }
 
             throw;
         }
@@ -71,9 +67,7 @@ internal static class FolderSwap
         try
         {
             if (Directory.Exists(folder))
-            {
                 Directory.Delete(folder, recursive: true);
-            }
         }
         catch (Exception exception)
         {

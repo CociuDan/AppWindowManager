@@ -23,7 +23,7 @@ internal sealed class AppUpdater : IDisposable
 
     public AppUpdater()
     {
-        _timer.Tick += async (_, _) => await AnnounceStatusAsync();
+        _timer.Tick += (_, _) => Log.Start(AnnounceStatusAsync, "Asking the updater for its status");
     }
 
     /// <summary>Raised with the new version once the updater has it downloaded and ready to install.</summary>
@@ -43,9 +43,7 @@ internal sealed class AppUpdater : IDisposable
     public void Start()
     {
         if (!IsInstalled)
-        {
             return;
-        }
 
         _timer.Start();
         _ = AnnounceStatusAsync();
@@ -80,9 +78,7 @@ internal sealed class AppUpdater : IDisposable
         var dismissed = IsInstalled
             && await UpdaterPipe.SendAsync($"{UpdaterPipe.DismissCommand} {version}", DismissTimeout) == UpdaterPipe.OkReply;
         if (!dismissed)
-        {
             _announced = null;
-        }
 
         return dismissed;
     }
@@ -98,9 +94,7 @@ internal sealed class AppUpdater : IDisposable
     public async Task<bool?> IsAutomaticAsync()
     {
         if (!IsInstalled)
-        {
             return null;
-        }
 
         return await UpdaterPipe.SendAsync(UpdaterPipe.AutomaticCommand, QuickTimeout) switch
         {

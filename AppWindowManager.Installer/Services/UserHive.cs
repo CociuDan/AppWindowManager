@@ -23,9 +23,7 @@ internal sealed class UserHive : IDisposable
         TurnOnPrivileges();
 
         if (NativeMethods.RegLoadKey(NativeMethods.UsersHive, name, file) != 0)
-        {
             return null;
-        }
 
         using var users = RegistryKey.OpenBaseKey(RegistryHive.Users, RegistryView.Registry64);
         var root = users.OpenSubKey(name, writable: true);
@@ -47,24 +45,18 @@ internal sealed class UserHive : IDisposable
     private static void TurnOnPrivileges()
     {
         if (_privilegesOn)
-        {
             return;
-        }
 
         if (!NativeMethods.OpenProcessToken(Process.GetCurrentProcess().Handle,
                 NativeMethods.TokenAdjustPrivileges | NativeMethods.TokenQuery, out var token))
-        {
             throw new Win32Exception();
-        }
 
         try
         {
             foreach (var privilege in new[] { "SeBackupPrivilege", "SeRestorePrivilege" })
             {
                 if (!NativeMethods.LookupPrivilegeValue(null, privilege, out var luid))
-                {
                     throw new Win32Exception();
-                }
 
                 var state = new TokenPrivilege { PrivilegeCount = 1, Luid = luid, Attributes = TokenPrivilege.Enabled };
                 NativeMethods.AdjustTokenPrivileges(token, false, ref state, 0, IntPtr.Zero, IntPtr.Zero);

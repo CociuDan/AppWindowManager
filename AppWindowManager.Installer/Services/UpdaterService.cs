@@ -82,17 +82,13 @@ internal static class UpdaterService
         };
 
         foreach (var argument in arguments)
-        {
             start.ArgumentList.Add(argument);
-        }
 
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
 
         if (process.ExitCode != 0)
-        {
             throw new InvalidOperationException($"Setting up the updater service failed: {output.Trim()}");
-        }
     }
 }

@@ -6,31 +6,6 @@ namespace AppWindowManager.Tests;
 /// <summary>A taskbar that combines each app's windows into one button, as read on a real Windows 10 taskbar.</summary>
 public class ThumbnailTests
 {
-    private static TaskbarButton Visible(string name, int left) => new(name, 0, new Rectangle(left, 1400, 49, 40), true);
-    private static TaskbarButton Hidden(string name, int left) => new(name, 0, new Rectangle(left, 1400, 49, 40), true, Hidden: true);
-    private static TaskbarButton HiddenEmpty(string name) => new(name, 0, Rectangle.Empty, true, Hidden: true);
-
-    private static readonly AppWindow Code1 = Window(1, Code, "One - Visual Studio Code");
-    private static readonly AppWindow Code2 = Window(2, Code, "Two - Visual Studio Code");
-    private static readonly AppWindow Code3 = Window(3, Code, "Three - Visual Studio Code");
-    private static readonly AppWindow Pad1 = Window(4, Notepad, "a - Notepad");
-    private static readonly AppWindow Pad2 = Window(5, Notepad, "b - Notepad");
-    private static readonly AppWindow Folder = Window(6, Explorer, "This PC");
-
-    // A combined button comes before its windows' invisible entries; a lone window's invisible entry before its button.
-    private static readonly TaskbarButton[] Buttons =
-    [
-        Visible("Notepad - 2 running windows", 147), Hidden("Notepad - 2 running windows", 147), Hidden("Notepad - 2 running windows", 147),
-        HiddenEmpty("File Explorer - 1 running window"), Visible("File Explorer - 1 running window", 196),
-        Visible("Plex", 245),
-        Visible("Visual Studio Code - 3 running windows", 294), Hidden("Visual Studio Code - 3 running windows", 294),
-        Hidden("Visual Studio Code - 3 running windows", 294), Hidden("Visual Studio Code - 3 running windows", 294),
-    ];
-
-    private static TaskbarLayout Layout() => TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], Buttons);
-
-    private static int[] Handles(IEnumerable<IntPtr> handles) => handles.Select(h => (int)h).ToArray();
-
     [Fact]
     public void AButtonIsNeverGivenAnotherAppsWindows()
     {
@@ -48,7 +23,6 @@ public class ThumbnailTests
         Assert.Equal(["Notepad - 2 running windows", "Visual Studio Code - 3 running windows"], layout.Groups.Select(g => g.Button.Name));
         Assert.Equal([1, 2, 3], Handles(layout.Groups[1].Windows));
     }
-
     [Fact]
     public void ADroppedOrderIsTakenStraightAway()
     {
@@ -58,7 +32,6 @@ public class ThumbnailTests
         Assert.Equal([3, 1, 2], Handles(layout.Groups[1].Windows));
         Assert.Equal([3, 4, 1, 6, 5, 2], Handles(layout.SavedOrder));
     }
-
     [Fact]
     public void ShownOrderReplacesTheSavedOne()
     {
@@ -68,6 +41,23 @@ public class ThumbnailTests
         Assert.Equal([4, 5], Handles(layout.Groups[0].Windows));
         Assert.Equal([2, 3, 1], Handles(layout.Groups[1].Windows));
     }
+
+    private static readonly AppWindow Code1 = Window(1, Code, "One - Visual Studio Code");
+    private static readonly AppWindow Code2 = Window(2, Code, "Two - Visual Studio Code");
+    private static readonly AppWindow Code3 = Window(3, Code, "Three - Visual Studio Code");
+    private static readonly AppWindow Pad1 = Window(4, Notepad, "a - Notepad");
+    private static readonly AppWindow Pad2 = Window(5, Notepad, "b - Notepad");
+    private static readonly AppWindow Folder = Window(6, Explorer, "This PC");
+
+    // A combined button comes before its windows' invisible entries; a lone window's invisible entry before its button.
+    private static readonly TaskbarButton[] Buttons =
+    [
+        Visible("Notepad - 2 running windows", 147), Hidden("Notepad - 2 running windows", 147), Hidden("Notepad - 2 running windows", 147),
+        HiddenEmpty("File Explorer - 1 running window"), Visible("File Explorer - 1 running window", 196),
+        Visible("Plex", 245),
+        Visible("Visual Studio Code - 3 running windows", 294), Hidden("Visual Studio Code - 3 running windows", 294),
+        Hidden("Visual Studio Code - 3 running windows", 294), Hidden("Visual Studio Code - 3 running windows", 294),
+    ];
 
     [Fact]
     public void ACombinedButtonGetsItsAppsWindowsInSavedOrder()
@@ -109,19 +99,19 @@ public class ThumbnailTests
         Assert.Equal([1, 2, 3], Handles(layout.Strip(bounds)!.Group.Windows));
     }
 
+    private static TaskbarButton Visible(string name, int left) => new(name, 0, new Rectangle(left, 1400, 49, 40), true);
+
+    private static TaskbarButton Hidden(string name, int left) => new(name, 0, new Rectangle(left, 1400, 49, 40), true, Hidden: true);
+
+    private static TaskbarButton HiddenEmpty(string name) => new(name, 0, Rectangle.Empty, true, Hidden: true);
+
+    private static TaskbarLayout Layout() => TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], Buttons);
+
+    private static int[] Handles(IEnumerable<IntPtr> handles) => handles.Select(h => (int)h).ToArray();
+
 }
 public class ThumbnailDragTests
 {
-    private static int[] Handles(IEnumerable<IntPtr> handles) => handles.Select(h => (int)h).ToArray();
-
-    // Five thumbnails, 216 pixels each, as for five Brave windows; the third (3) is picked up.
-    private static ThumbnailDrag Drag()
-    {
-        var group = new ButtonGroup(new TaskbarButton("Brave - 5 running windows", 0, new Rectangle(147, 1400, 49, 40), true),
-            [new IntPtr(1), new IntPtr(2), new IntPtr(3), new IntPtr(4), new IntPtr(5)]);
-        return new ThumbnailDrag(new ThumbnailStrip(group, new Rectangle(0, 1251, 1080, 149)), new IntPtr(3));
-    }
-
     [Fact]
     public void TheThumbnailsMakeWayAsItGoes()
     {
@@ -170,5 +160,15 @@ public class ThumbnailDragTests
     public void PutsBackOnlyWhatsOutOfOrder(int[] current, int[] desired, int[] readd)
     {
         Assert.Equal(readd, Handles(Taskbar.ToReadd(current.Select(h => new IntPtr(h)).ToList(), desired.Select(h => new IntPtr(h)).ToList())));
+    }
+
+    private static int[] Handles(IEnumerable<IntPtr> handles) => handles.Select(h => (int)h).ToArray();
+
+    // Five thumbnails, 216 pixels each, as for five Brave windows; the third (3) is picked up.
+    private static ThumbnailDrag Drag()
+    {
+        var group = new ButtonGroup(new TaskbarButton("Brave - 5 running windows", 0, new Rectangle(147, 1400, 49, 40), true),
+            [new IntPtr(1), new IntPtr(2), new IntPtr(3), new IntPtr(4), new IntPtr(5)]);
+        return new ThumbnailDrag(new ThumbnailStrip(group, new Rectangle(0, 1251, 1080, 149)), new IntPtr(3));
     }
 }

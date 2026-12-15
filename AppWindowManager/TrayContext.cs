@@ -55,15 +55,16 @@ internal sealed class TrayContext : ApplicationContext
         // Hidden until the updater has an update downloaded and ready.
         _updateFont = new Font(menu.Font, FontStyle.Bold);
         _updateItem = new ToolStripMenuItem { Font = _updateFont, Visible = false };
-        _updateItem.Click += (_, _) => InstallUpdate();
+        _updateItem.Click += (_, _) => Log.Start(InstallUpdateAsync, "Installing the update");
         _skipItem = new ToolStripMenuItem("Skip this version") { Visible = false };
-        _skipItem.Click += (_, _) => DismissUpdate();
+        _skipItem.Click += (_, _) => Log.Start(DismissUpdateAsync, "Skipping the update");
         _updateSeparator = new ToolStripSeparator { Visible = false };
         menu.Items.Add(_updateItem);
         menu.Items.Add(_skipItem);
         menu.Items.Add(_updateSeparator);
 
-        menu.Items.Add("Put the buttons back in order", null, async (_, _) => await _manager.ApplyAsync("asked from the menu"));
+        menu.Items.Add("Put the buttons back in order", null,
+            (_, _) => Log.Start(() => _manager.ApplyAsync("asked from the menu"), "Putting the buttons back in order"));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startWithWindows);
         menu.Items.Add(new ToolStripSeparator());
@@ -73,10 +74,10 @@ internal sealed class TrayContext : ApplicationContext
         if (_updater.CurrentVersion is { } version)
         {
             _checkItem = new ToolStripMenuItem(CheckText);
-            _checkItem.Click += (_, _) => CheckForUpdates();
+            _checkItem.Click += (_, _) => Log.Start(CheckForUpdatesAsync, "Checking for updates");
             menu.Items.Add(_checkItem);
             automatic = new ToolStripMenuItem("Check for updates automatically") { CheckOnClick = true };
-            automatic.Click += async (_, _) => await SetAutomaticAsync(automatic);
+            automatic.Click += (_, _) => Log.Start(() => SetAutomaticAsync(automatic), "Changing automatic update checks");
             menu.Items.Add(automatic);
             menu.Items.Add(new ToolStripMenuItem($"Version {version}") { Enabled = false });
             menu.Items.Add(new ToolStripSeparator());
@@ -87,15 +88,16 @@ internal sealed class TrayContext : ApplicationContext
         menu.ItemClicked += (_, e) => _keepMenuOpen = e.ClickedItem == _checkItem;
         menu.Closing += (_, e) =>
         {
-            if (_keepMenuOpen && e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true;
+            if (_keepMenuOpen && e.CloseReason == ToolStripDropDownCloseReason.ItemClicked)
+                e.Cancel = true;
             _keepMenuOpen = false;
         };
-        menu.Opening += async (_, _) =>
+        menu.Opening += (_, _) =>
         {
             startWithWindows.Checked = Startup.IsEnabled;
-            FollowWorkInProgress();
-            // It's for everyone on the PC, so another person may have changed it.
-            if (automatic is not null && await _updater.IsAutomaticAsync() is { } on) automatic.Checked = on;
+            Log.Start(FollowWorkInProgressAsync, "Following the updater's work");
+            if (automatic is not null)
+                Log.Start(() => ShowAutomaticAsync(automatic), "Asking the updater about automatic checks");
         };
 
         _tray = new NotifyIcon
@@ -105,12 +107,16 @@ internal sealed class TrayContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _tray.BalloonTipClicked += (_, _) => { if (_balloonIsUpdate) InstallUpdate(); };
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            if (_balloonIsUpdate)
+                Log.Start(InstallUpdateAsync, "Installing the update");
+        };
         _tray.BalloonTipClosed += (_, _) => _balloonIsUpdate = false;
 
         _taskbarWatcher = new TaskbarWatcher(() =>
         {
-            _manager.OnTaskbarRecreated();
+            Log.Start(_manager.OnTaskbarRecreatedAsync, "Putting the buttons back after Explorer restarted");
             StartHook();
         });
         _announceWait = ThreadPool.RegisterWaitForSingleObject(announceRequests,
@@ -121,20 +127,29 @@ internal sealed class TrayContext : ApplicationContext
         if (_manager.Settings.DragToReorder)
         {
             StartHook();
-            _hookCheck.Tick += (_, _) => { if (_hook is not { IsAlive: true }) StartHook(); };
+            _hookCheck.Tick += (_, _) =>
+            {
+                if (_hook is not { IsAlive: true })
+                    StartHook();
+            };
             _hookCheck.Start();
             _manager.Hook = () => _hook is { IsAlive: true } hook ? hook : null;
             _drag = new TaskbarDrag(() => _manager.Layout, _manager.RefreshLayout, _manager.OnDropped, _ui,
                 () => _hook is { IsAlive: true } hook ? hook : null);
         }
-        if (announce) Announce();
+        if (announce)
+            Announce();
 
         // A downloaded update only installs when it's chosen, never by itself.
         _updater.UpdateReady += OnUpdateReady;
         _updater.Start();
     }
 
-    // ---- Updates -----------------------------------------------------------------------------------------------
+    protected override void ExitThreadCore()
+    {
+        _tray.Visible = false;
+        base.ExitThreadCore();
+    }
 
     private void OnUpdateReady(string version)
     {
@@ -147,18 +162,17 @@ internal sealed class TrayContext : ApplicationContext
             isUpdate: true);
     }
 
-    private async void CheckForUpdates()
+    private async Task CheckForUpdatesAsync()
     {
-        if (_checking) return;
+        if (_checking)
+            return;
         _checking = true;
         ShowStage(new UpdateStatus(UpdateState.None));
 
         // The check answers once a new version is prepared for install, so meanwhile the item says how far it got.
         Task<UpdateStatus> check = _updater.CheckNowAsync();
         while (await Task.WhenAny(check, Task.Delay(StageCheckEvery)) != check)
-        {
             ShowStage(await _updater.StatusNowAsync());
-        }
         UpdateStatus status = await check;
         FinishChecking();
 
@@ -174,12 +188,21 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
-    // A version the updater started preparing by itself shows the same way when the menu opens, until it's ready.
-    private async void FollowWorkInProgress()
+    // It's for everyone on the PC, so another person may have changed it.
+    private async Task ShowAutomaticAsync(ToolStripMenuItem automatic)
     {
-        if (_checkItem is null || _checking) return;
+        if (await _updater.IsAutomaticAsync() is { } on)
+            automatic.Checked = on;
+    }
+
+    // A version the updater started preparing by itself shows the same way when the menu opens, until it's ready.
+    private async Task FollowWorkInProgressAsync()
+    {
+        if (_checkItem is null || _checking)
+            return;
         UpdateStatus status = await _updater.StatusNowAsync();
-        if (status.State != UpdateState.Preparing || _checking) return;
+        if (status.State != UpdateState.Preparing || _checking)
+            return;
 
         _checking = true;
         while (status.State == UpdateState.Preparing)
@@ -194,7 +217,8 @@ internal sealed class TrayContext : ApplicationContext
 
     private void ShowStage(UpdateStatus status)
     {
-        if (_checkItem is null) return;
+        if (_checkItem is null)
+            return;
         _checkItem.Text = status.State == UpdateState.Preparing ? PreparingText : CheckingText;
         _checkItem.Enabled = false;
     }
@@ -211,7 +235,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private async Task SetAutomaticAsync(ToolStripMenuItem item)
     {
-        bool wanted = item.Checked;
+        var wanted = item.Checked;
         if (!await _updater.SetAutomaticAsync(wanted))
         {
             item.Checked = !wanted;
@@ -223,9 +247,10 @@ internal sealed class TrayContext : ApplicationContext
     /// Asks the updater to install the downloaded version, then closes, and the updater opens the app again. The
     /// saved order is kept, and the taskbar buttons stay where they are meanwhile.
     /// </summary>
-    private async void InstallUpdate()
+    private async Task InstallUpdateAsync()
     {
-        if (_installing || _readyVersion is null) return;
+        if (_installing || _readyVersion is null)
+            return;
         _installing = true;
 
         Log.Info($"Installing version {_readyVersion}.");
@@ -242,12 +267,14 @@ internal sealed class TrayContext : ApplicationContext
 
     // The menu stops offering it straight away. If the updater couldn't be reached, the files stay, and the update is
     // offered again on its next look at the updater, within a minute.
-    private async void DismissUpdate()
+    private async Task DismissUpdateAsync()
     {
-        if (_readyVersion is not { } version) return;
+        if (_readyVersion is not { } version)
+            return;
         _readyVersion = null;
         _updateItem.Visible = _skipItem.Visible = _updateSeparator.Visible = false;
-        if (!await _updater.DismissAsync(version)) Log.Info($"The updater didn't confirm skipping version {version}.");
+        if (!await _updater.DismissAsync(version))
+            Log.Info($"The updater didn't confirm skipping version {version}.");
     }
 
     private void ShowNotification(string title, string message, bool isUpdate = false)
@@ -263,13 +290,14 @@ internal sealed class TrayContext : ApplicationContext
     private void StartHook()
     {
         _hook?.Dispose();
-        _hook = TaskbarHook.TryStart(out string? problem);
+        _hook = TaskbarHook.TryStart(out var problem);
         if (_hook is not null)
         {
             _hook.Moved += reply =>
             {
-                bool failed = reply.StartsWith("error=", StringComparison.Ordinal);
-                if (failed) _drag?.LiveMoveFailed();
+                var failed = reply.StartsWith("error=", StringComparison.Ordinal);
+                if (failed)
+                    _drag?.LiveMoveFailed();
                 if (failed || reply.Contains("thumbnails=layout") || reply.Contains("thumbnails=unreadable") || reply.Contains("thumbnails=other"))
                     Log.Info("Moving a thumbnail in Explorer: " + reply.Replace('\n', ' '));
             };
@@ -290,7 +318,8 @@ internal sealed class TrayContext : ApplicationContext
     {
         try
         {
-            if (Startup.IsEnabled != enabled) Startup.Set(enabled);
+            if (Startup.IsEnabled != enabled)
+                Startup.Set(enabled);
         }
         catch (Exception ex)
         {
@@ -298,12 +327,6 @@ internal sealed class TrayContext : ApplicationContext
             MessageBox.Show($"Couldn't change Start with Windows: {ex.Message}", "App Window Manager",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-    }
-
-    protected override void ExitThreadCore()
-    {
-        _tray.Visible = false;
-        base.ExitThreadCore();
     }
 
     protected override void Dispose(bool disposing)
@@ -338,7 +361,8 @@ internal sealed class TrayContext : ApplicationContext
 
         protected override void WndProc(ref Message m)
         {
-            if (_taskbarCreated != 0 && (uint)m.Msg == _taskbarCreated) _onRecreated();
+            if (_taskbarCreated != 0 && (uint)m.Msg == _taskbarCreated)
+                _onRecreated();
             base.WndProc(ref m);
         }
     }
@@ -350,7 +374,7 @@ internal static class AppIcon
     /// <summary>The icon at the given size, picked from the sizes the .ico holds.</summary>
     public static Icon Load(Size size)
     {
-        using Stream stream = typeof(AppIcon).Assembly.GetManifestResourceStream("AppIcon.ico")
+        using var stream = typeof(AppIcon).Assembly.GetManifestResourceStream("AppIcon.ico")
             ?? throw new InvalidOperationException("The app icon is missing from the build.");
         return new Icon(stream, size);
     }

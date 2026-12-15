@@ -14,18 +14,21 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        using var mutex = new Mutex(initiallyOwned: true, InstanceName, out bool first);
+        using var mutex = new Mutex(initiallyOwned: true, InstanceName, out var first);
         if (!first)
         {
             // Already running: ask it to say so.
-            if (EventWaitHandle.TryOpenExisting(AnnounceEventName, out EventWaitHandle? announce))
+            if (EventWaitHandle.TryOpenExisting(AnnounceEventName, out var announce))
             {
-                using (announce) announce.Set();
+                using (announce)
+                {
+                    announce.Set();
+                }
             }
             return 0;
         }
 
-        string version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "unknown";
+        var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "unknown";
         Log.Info($"Version {version} started with arguments: {string.Join(' ', args)}");
 
         try
@@ -33,7 +36,7 @@ internal static class Program
             ApplicationConfiguration.Initialize();
             using var announceRequests = new EventWaitHandle(false, EventResetMode.AutoReset, AnnounceEventName);
             // Not when Windows starts it, nor when the updater opens it again after an update: it was running already.
-            bool openedByHand = !args.Contains(Startup.Argument, StringComparer.OrdinalIgnoreCase)
+            var openedByHand = !args.Contains(Startup.Argument, StringComparer.OrdinalIgnoreCase)
                 && !args.Contains(InstallLayout.UpdatedArgument, StringComparer.OrdinalIgnoreCase);
             using var context = new TrayContext(openedByHand, announceRequests);
             Application.Run(context);

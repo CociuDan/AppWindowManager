@@ -15,7 +15,8 @@ internal static class Log
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var file = new FileInfo(FilePath);
-            if (file.Exists && file.Length > MaxBytes) file.Delete();
+            if (file.Exists && file.Length > MaxBytes)
+                file.Delete();
         }
         catch (Exception)
         {
@@ -26,6 +27,13 @@ internal static class Log
     public static void Info(string message) => Write("INFO ", message);
 
     public static void Error(string message) => Write("ERROR", message);
+
+    /// <summary>
+    /// Starts asynchronous work from an event handler, which can't await it, logging it as <paramref name="what"/>
+    /// should it fail. Never async void, whose failures would take the app down.
+    /// </summary>
+    public static void Start(Func<Task> work, string what) =>
+        AppWindowManager.Shared.BackgroundWork.Start(work, exception => Error($"{what} failed: {exception}"));
 
     private static void Write(string level, string message)
     {

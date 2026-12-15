@@ -49,9 +49,7 @@ internal static class Shortcuts
         finally
         {
             if (link is not null)
-            {
                 Marshal.FinalReleaseComObject(link);
-            }
 
             Marshal.FinalReleaseComObject(shell);
         }

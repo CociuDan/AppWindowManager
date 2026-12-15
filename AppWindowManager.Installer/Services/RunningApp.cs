@@ -22,9 +22,7 @@ internal static class RunningApp
             using (process)
             {
                 if (process.Id != Environment.ProcessId && (IsApp(process) || RunsFrom(process, folder)))
-                {
                     Close(process);
-                }
             }
         }
     }
@@ -35,9 +33,7 @@ internal static class RunningApp
     private static bool RunsFrom(Process process, string? folder)
     {
         if (folder is null)
-        {
             return false;
-        }
 
         try
         {
