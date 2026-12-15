@@ -1,7 +1,16 @@
 <Solution>
-  <Project Path="AppWindowManager/AppWindowManager.csproj" />
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+  </Folder>
+  <Project Path="AppWindowManager/AppWindowManager.csproj">
+    <BuildDependency Project="AppWindowManager.Taskbar/AppWindowManager.Taskbar.vcxproj" />
+  </Project>
   <Project Path="AppWindowManager.Shared/AppWindowManager.Shared.csproj" />
   <Project Path="AppWindowManager.Installer/AppWindowManager.Installer.csproj" />
+  <Project Path="AppWindowManager.Taskbar/AppWindowManager.Taskbar.vcxproj" Id="6b0e2d3a-5c1f-4e8b-9a7d-2f4c8e1b3a90">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="AppWindowManager.Tests/AppWindowManager.Tests.csproj" />
   <Project Path="AppWindowManager.Updater/AppWindowManager.Updater.csproj" />
 </Solution>

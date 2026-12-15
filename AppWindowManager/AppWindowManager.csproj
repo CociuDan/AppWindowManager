@@ -28,10 +28,11 @@
   </ItemGroup>
 
   <!-- The DLL that moves thumbnails inside Explorer, from the C++ project AppWindowManager.Taskbar, which MSBuild
-       (Visual Studio's, with the C++ workload) builds, not dotnet. It goes next to the app when it's been built. Without
-       it the app still works, with a picture of the thumbnails making way while one is dragged. -->
+       (Visual Studio's, with the C++ workload) builds, not dotnet. The solution builds it first, in the same
+       configuration. It goes next to the app when it's been built. Without it the app still works, with a picture of
+       the thumbnails making way while one is dragged. -->
   <PropertyGroup>
-    <TaskbarDll>..\AppWindowManager.Taskbar\bin\Release\AppWindowManager.Taskbar.dll</TaskbarDll>
+    <TaskbarDll>..\AppWindowManager.Taskbar\bin\$(Configuration)\AppWindowManager.Taskbar.dll</TaskbarDll>
   </PropertyGroup>
   <ItemGroup Condition="Exists('$(TaskbarDll)')">
     <None Include="$(TaskbarDll)" Link="AppWindowManager.Taskbar.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

@@ -199,15 +199,17 @@ copy, which Windows deletes when it next restarts.
 Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download), and for the taskbar DLL, Visual Studio with the
 "Desktop development with C++" workload.
 
-The DLL (`AppWindowManager.Taskbar`, C++) isn't in the solution, as `dotnet` can't build C++: build it with Visual
-Studio's MSBuild first, and the app's build copies it next to the app. Built without it, the app still runs, and
-dragging a thumbnail uses the picture instead.
+The solution holds the DLL (`AppWindowManager.Taskbar`, C++) along with the .NET projects. Visual Studio builds it all,
+the DLL first, and the app's build copies the DLL next to the app. `dotnet` can't build C++, so on the command line
+build the solution with Visual Studio's MSBuild:
 
 ```powershell
-& "$(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -find 'MSBuild\**\Bin\amd64\MSBuild.exe')" AppWindowManager.Taskbar\AppWindowManager.Taskbar.vcxproj -p:Configuration=Release -p:Platform=x64
-dotnet build AppWindowManager.slnx
-dotnet run --project AppWindowManager
+& "$(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -find 'MSBuild\**\Bin\amd64\MSBuild.exe')" AppWindowManager.slnx -restore
+dotnet run --project AppWindowManager --no-build
 ```
+
+`dotnet build` still works on each .NET project on its own. An app built without the DLL still runs, and dragging a
+thumbnail uses the picture instead.
 
 Explorer keeps the DLL loaded while the app runs, so close the app before building the DLL again.
 
@@ -219,10 +221,24 @@ To make the installer locally, the same way the pipeline does, into `release\App
 .\tools\Build-Setup.ps1
 ```
 
+### Packages
+
+NuGet package versions are set once for all the projects, in `Directory.Packages.props`. A package listed there also
+sets the version for projects that only get it through another package, so to move such a package to a fixed version,
+add a `PackageVersion` line for it.
+
+Two guards, in `Directory.Build.props`:
+
+- **Vulnerability audit:** every restore checks every package, including the ones that come in through other packages,
+  against the known vulnerabilities, and a vulnerable package of any severity fails the build.
+- **Lock files:** each project's `packages.lock.json` records the exact version and content hash of every package it
+  gets. A restore here updates them after a package change; commit them with it. The build pipeline restores in locked
+  mode, which fails if anything would resolve differently from what's recorded, or a package doesn't match its hash.
+
 ### Tests
 
 ```powershell
-dotnet test AppWindowManager.slnx
+dotnet test AppWindowManager.Tests
 ```
 
 The tests cover the logic that doesn't need real windows: recognising windows as slots (`Matching`), keeping and

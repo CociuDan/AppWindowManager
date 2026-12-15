@@ -1,0 +1,22 @@
+<Project>
+  <!-- Guarding the NuGet packages every project uses. -->
+  <PropertyGroup>
+    <!-- Every restore checks every package, the ones that come in through other packages too, against the list of
+         known vulnerabilities, and a vulnerable one of any severity fails the build. NU1900, the list being
+         unreachable, stays a warning, so a build doesn't fail for being offline. -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
+
+    <!-- Each project's packages.lock.json records the exact version and content hash of every package it gets. A
+         restore here updates it when a package changes; the build pipeline restores in locked mode, which fails if
+         anything would resolve differently from what's recorded or a package's content doesn't match its hash. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(GITHUB_ACTIONS)' == 'true'">true</RestoreLockedMode>
+
+    <!-- Everything ships for 64-bit Windows only. Named for every project, so each lock file covers it: publishing the
+         app for it restores the projects it uses for it too. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+</Project>

@@ -50,22 +50,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # The DLL that moves thumbnails inside Explorer: C++, so built by Visual Studio's MSBuild, before the app, which
-      # takes it into its output and package.
+      # The solution holds the DLL that moves thumbnails inside Explorer, which is C++, so Visual Studio's MSBuild
+      # builds it rather than dotnet. It builds the DLL before the app, which takes it into its output and package.
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Build the taskbar DLL
-        run: msbuild AppWindowManager.Taskbar/AppWindowManager.Taskbar.vcxproj -p:Configuration=Release -p:Platform=x64 -nologo -v:minimal
-
-      - name: Restore packages
-        run: dotnet restore AppWindowManager.slnx
-
       - name: Build
-        run: dotnet build AppWindowManager.slnx --configuration Release --no-restore -p:Version=${{ steps.version.outputs.number }}
+        run: msbuild AppWindowManager.slnx -restore -p:Configuration=Release -p:Version=${{ steps.version.outputs.number }} -nologo -v:minimal
 
+      # The test project rather than the solution, which dotnet can't load with the C++ project in it.
       - name: Test
-        run: dotnet test AppWindowManager.slnx --configuration Release --no-build --verbosity normal
+        run: dotnet test AppWindowManager.Tests --configuration Release --no-build --verbosity normal
 
       # The app and the updater service, each self-contained so they need nothing installed, zipped for the installer
       # to carry. The zip only goes into the installer, not the release.
