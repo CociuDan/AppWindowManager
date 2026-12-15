@@ -170,22 +170,16 @@ internal sealed class TrayContext : ApplicationContext
         ShowStage(new UpdateStatus(UpdateState.None));
 
         // The check answers once a new version is prepared for install, so meanwhile the item says how far it got.
-        Task<UpdateStatus> check = _updater.CheckNowAsync();
+        var check = _updater.CheckNowAsync();
         while (await Task.WhenAny(check, Task.Delay(StageCheckEvery)) != check)
             ShowStage(await _updater.StatusNowAsync());
-        UpdateStatus status = await check;
+        var status = await check;
         FinishChecking();
 
-        // A new version is announced as usual.
-        switch (status.State)
-        {
-            case UpdateState.None:
-                ShowNotification("No update", $"Version {_updater.CurrentVersion} is the latest.");
-                break;
-            case UpdateState.Failed:
-                ShowNotification("Couldn't check for updates", "Check your internet connection and try again later.");
-                break;
-        }
+        // A new version is announced as usual. Finding none needs no notification: the item going back to Check for
+        // updates says the check is over.
+        if (status.State == UpdateState.Failed)
+            ShowNotification("Couldn't check for updates", "Check your internet connection and try again later.");
     }
 
     // It's for everyone on the PC, so another person may have changed it.
