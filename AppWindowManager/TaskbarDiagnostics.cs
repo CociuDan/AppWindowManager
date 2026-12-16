@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
 using Microsoft.Win32;
 
 namespace AppWindowManager;
@@ -10,6 +12,11 @@ internal static class TaskbarDiagnostics
 {
     private const int MaxDepth = 6;
     private const int MaxLines = 80;
+    private const int MaxAutomationDepth = 10;
+    private const int MaxAutomationLines = 200;
+
+    /// <summary>Whether this is Windows 11 (build 22000 or later), whose taskbar is built differently from Windows 10's.</summary>
+    public static bool IsWindows11 => Environment.OSVersion.Version.Build >= 22000;
 
     /// <summary>Windows' name, version and build, such as "Windows 11 24H2 (build 26100.2605)".</summary>
     public static string WindowsVersion()
@@ -39,6 +46,32 @@ internal static class TaskbarDiagnostics
             return "  no taskbar window (Shell_TrayWnd) found";
         if (lines.Count > MaxLines)
             lines = [.. lines.Take(MaxLines), $"  … and {lines.Count - MaxLines} more"];
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>
+    /// The taskbars' elements as UI Automation, the accessibility interface, shows them: each one's type, name, class,
+    /// ID and where it is, indented by depth. Windows 11 lists its taskbar's buttons there. Takes a moment: call it off
+    /// the UI thread.
+    /// </summary>
+    public static string DescribeTaskbarAutomation()
+    {
+        var lines = new List<string>();
+        foreach (var tray in Trays())
+        {
+            try
+            {
+                DescribeAutomation(AutomationElement.FromHandle(tray), 0, lines);
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException or ArgumentException)
+            {
+                lines.Add($"  {NativeMethods.ClassNameOf(tray)} 0x{tray:X}: couldn't be read ({ex.GetType().Name}: {ex.Message})");
+            }
+        }
+        if (lines.Count == 0)
+            return "  no taskbar window (Shell_TrayWnd) found";
+        if (lines.Count > MaxAutomationLines)
+            lines = [.. lines.Take(MaxAutomationLines), $"  … and more"];
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -83,6 +116,25 @@ internal static class TaskbarDiagnostics
         }, IntPtr.Zero);
         foreach (var child in children)
             Describe(child, depth + 1, lines);
+    }
+
+    private static void DescribeAutomation(AutomationElement element, int depth, List<string> lines)
+    {
+        if (lines.Count > MaxAutomationLines)
+            return;
+        var current = element.Current;
+        var bounds = current.BoundingRectangle;
+        var where = bounds.IsEmpty ? "no bounds" : $"at {bounds.X:0},{bounds.Y:0} size {bounds.Width:0}x{bounds.Height:0}";
+        var id = string.IsNullOrEmpty(current.AutomationId) ? "" : $" id \"{current.AutomationId}\"";
+        lines.Add($"  {new string(' ', depth * 2)}{current.ControlType.ProgrammaticName.Replace("ControlType.", "")} " +
+                  $"\"{current.Name}\" class \"{current.ClassName}\"{id} {where}");
+        if (depth >= MaxAutomationDepth)
+            return;
+
+        // The raw view: every element, as the control view leaves some of the taskbar's out.
+        var walker = TreeWalker.RawViewWalker;
+        for (var child = walker.GetFirstChild(element); child is not null && lines.Count <= MaxAutomationLines; child = walker.GetNextSibling(child))
+            DescribeAutomation(child, depth + 1, lines);
     }
 
     private static Rectangle ToRectangle(NativeMethods.RECT rect) =>

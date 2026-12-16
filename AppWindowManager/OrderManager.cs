@@ -499,7 +499,26 @@ internal sealed class OrderManager : IDisposable
         _lastLayoutSummary = summary;
         Log.Info(summary);
         if (buttons == 0 && windows > 0)
+        {
             Log.Info("No taskbar buttons found. The taskbar's windows:" + Environment.NewLine + TaskbarDiagnostics.DescribeTaskbars());
+            LogAutomationOnce();
+        }
+    }
+
+    private bool _automationLogged;
+
+    /// <summary>
+    /// On Windows 11, once a run, says in the log how UI Automation shows the taskbar, where Windows 11 lists its buttons,
+    /// to learn how to read them there.
+    /// </summary>
+    private void LogAutomationOnce()
+    {
+        if (_automationLogged || !TaskbarDiagnostics.IsWindows11)
+            return;
+        _automationLogged = true;
+        Log.Start(() => Task.Run(() =>
+            Log.Info("The taskbar as UI Automation shows it:" + Environment.NewLine + TaskbarDiagnostics.DescribeTaskbarAutomation())),
+            "Describing the taskbar through UI Automation");
     }
 
     /// <summary>What the taskbar groups the window's button under: the AppUserModelID it set, or else its app.</summary>

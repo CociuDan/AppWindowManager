@@ -43,6 +43,13 @@ internal sealed class TaskbarHook : IDisposable
     public static TaskbarHook? TryStart(out string? problem)
     {
         problem = null;
+        // It finds Windows 10's taskbar objects in Explorer's memory. Windows 11's taskbar has none of them, so it stays
+        // out of Explorer there rather than risk the taskbar.
+        if (TaskbarDiagnostics.IsWindows11)
+        {
+            problem = "Windows 11's taskbar is built differently, so the DLL stays out of Explorer";
+            return null;
+        }
         var path = Path.Combine(AppContext.BaseDirectory, DllName);
         if (!File.Exists(path))
         {
