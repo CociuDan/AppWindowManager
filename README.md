@@ -60,7 +60,7 @@ document's name, leaving out the app's name, the file extension and Office's bra
   The app icons are the taskbar's buttons: one for each open window, or one for an app's windows when Windows combines
   them. The rest of this README calls them buttons.
 
-  Opened by hand, or again while it runs, it says in a notification that it's running.
+  Opened again while it runs, it says in a notification that it's running already.
 - **Dragging buttons, like 7+ Taskbar Tweaker:** press a window's button on the taskbar and drag it along the
   taskbar; a blue line shows where it will go and the button being dragged is shaded. Let go and it moves there, and
   the order is saved. Right-click while dragging, or let go off the taskbar, to cancel. A click without moving still
@@ -197,7 +197,7 @@ updates**; a newer version is offered as usual.
 In the tray menu, **Check for updates** checks straight away. The menu stays open and the item is greyed out while it works, reading **Checking…**, then **Preparing for install…** while a
 new version is downloaded and unpacked; a version the updater started preparing by itself shows the same way when the
 menu opens. When the item reads **Check for updates** again, the check is over: a new version shows as **Update
-ready**, finding none needs no notification, and only GitHub being unreachable gets one. **Check for updates
+ready**, finding none needs no notification, and only a check that fails gets one. **Check for updates
 automatically** turns the updater's own checking off or on, for everyone on the PC, as there's one updater.
 An update only installs when someone chooses it. A version that fails to install isn't offered
 again until a newer one comes out. If someone else signed in has the app open, the update waits until they close it.

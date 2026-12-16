@@ -68,9 +68,8 @@ internal sealed class TrayContext : ApplicationContext
     private bool _checking;
     private bool _keepMenuOpen;
 
-    /// <param name="announce">Whether to say it's running, as when opened by hand rather than with Windows.</param>
-    /// <param name="announceRequests">Set when it's opened again while running.</param>
-    public TrayContext(bool announce, EventWaitHandle announceRequests)
+    /// <param name="announceRequests">Set when it's opened again while running, to say it's running already.</param>
+    public TrayContext(EventWaitHandle announceRequests)
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
@@ -207,8 +206,6 @@ internal sealed class TrayContext : ApplicationContext
         };
         ApplyMouse();
         ApplyShortcuts();
-        if (announce)
-            Announce();
 
         // A downloaded update only installs when it's chosen, never by itself.
         _updater.UpdateReady += OnUpdateReady;
@@ -249,7 +246,7 @@ internal sealed class TrayContext : ApplicationContext
         // A new version is announced as usual. Finding none needs no notification: the item going back to Check for
         // updates says the check is over.
         if (status.State == UpdateState.Failed)
-            ShowNotification("Couldn't check for updates", "Check your internet connection and try again later.");
+            ShowNotification("Couldn't check for updates", "GitHub didn't give the latest version. Try again later.");
     }
 
     // It's for everyone on the PC, so another person may have changed it.
