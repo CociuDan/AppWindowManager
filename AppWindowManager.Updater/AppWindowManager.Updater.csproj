@@ -22,4 +22,15 @@
     <ProjectReference Include="..\AppWindowManager.Shared\AppWindowManager.Shared.csproj" />
   </ItemGroup>
 
+  <!--
+    The pipeline sets UpdateToken from a repository secret: a read-only token that lets the updater download releases
+    from the private repository. It's never in the code, and builds made elsewhere don't have it.
+  -->
+  <ItemGroup Condition="'$(UpdateToken)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>UpdateToken</_Parameter1>
+      <_Parameter2>$(UpdateToken)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
 </Project>

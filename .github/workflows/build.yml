@@ -66,11 +66,16 @@ jobs:
 
       # The app and the updater service, each self-contained so they need nothing installed, zipped for the installer
       # to carry. The zip only goes into the installer, not the release.
+      # The update token from the repository's secrets is built into the updater, which downloads from the private repository.
       - name: Make the package
         shell: pwsh
         env:
+          UpdateToken: ${{ secrets.UPDATE_TOKEN }}
           VERSION: ${{ steps.version.outputs.number }}
         run: |
+          if (-not $env:UpdateToken) {
+            throw "The UPDATE_TOKEN secret is missing, so the app couldn't update itself. Add it in the repository's Settings, Secrets and variables, Actions."
+          }
           # Precompiled (ReadyToRun), so the app and the updater start without compiling themselves first.
           dotnet publish AppWindowManager --configuration Release --runtime win-x64 --self-contained --output package/app -p:Version=$env:VERSION -p:PublishReadyToRun=true
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
