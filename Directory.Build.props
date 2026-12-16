@@ -18,5 +18,9 @@
     <!-- Everything ships for 64-bit Windows only. Named for every project, so each lock file covers it: publishing the
          app for it restores the projects it uses for it too. -->
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+
+    <!-- The app and the updater wait nearly all the time and allocate little, so they don't need the garbage collector's
+         background thread and the memory it keeps aside to collect while the program runs. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 </Project>

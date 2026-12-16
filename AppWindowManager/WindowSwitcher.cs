@@ -74,8 +74,7 @@ internal sealed class WindowSwitcher : Form
     /// </summary>
     public void Open()
     {
-        foreach (var choice in _all)
-            choice.Icon?.Dispose();
+        ReleaseChoices();
         _all = AppWindows.Enumerate(otherDesktops: true)
             .Select(w => new Choice(w.Handle, w.Title, AppNames.Of(w.ExePath), w.Elsewhere, WindowIcons.Of(w.Handle, w.ExePath)))
             .ToList();
@@ -88,6 +87,16 @@ internal sealed class WindowSwitcher : Form
         Fit();
         Activate();
         _search.Focus();
+    }
+
+    /// <summary>Lets the windows and their icons go once it's closed: they're listed afresh each time it opens.</summary>
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible)
+            return;
+        _list.Items.Clear();
+        ReleaseChoices();
     }
 
     protected override CreateParams CreateParams
@@ -170,6 +179,13 @@ internal sealed class WindowSwitcher : Form
             NativeMethods.SwitchToThisWindow(handle, true);
     }
 
+    private void ReleaseChoices()
+    {
+        foreach (var choice in _all)
+            choice.Icon?.Dispose();
+        _all = [];
+    }
+
     private void DrawChoice(object? sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || _list.Items[e.Index] is not Choice choice)
@@ -200,8 +216,7 @@ internal sealed class WindowSwitcher : Form
     {
         if (disposing)
         {
-            foreach (var choice in _all)
-                choice.Icon?.Dispose();
+            ReleaseChoices();
             _search.Font.Dispose();
             _list.Font.Dispose();
         }
