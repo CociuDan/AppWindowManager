@@ -48,9 +48,9 @@ document's name, leaving out the app's name, the file extension and Office's bra
 | `AppWindowManager.Tests/` | C# (xUnit) | Unit tests. |
 
 - **No window, like 7+ Taskbar Tweaker:** the app has only its notification-area icon. Its menu has:
-  - **Put the buttons back in order**
-  - the settings: **Drag to reorder**, **Leave apps alone**, **Move buttons by** and **Start with Windows**, each
-    described below
+  - **Put the buttons back in order**, and **Find a window…**, the quick switcher
+  - the settings: **Drag to reorder**, **Scroll to switch windows**, **Middle-click to close**, **Keyboard
+    shortcuts**, **Leave apps alone**, **Move buttons by** and **Start with Windows**, each described below
   - **Check for updates**, **Check for updates automatically** and the version, and **Update to *version*** when one
     is ready (see [Updates](#updates))
   - **Open log**, which opens the log in the app Windows opens `.log` files with, or Notepad
@@ -87,10 +87,36 @@ document's name, leaving out the app's name, the file extension and Office's bra
   which is the order it last put the app's buttons in: the saved one. A combined button's windows are its app's (by
   the AppUserModelID a window sets, like each Brave profile, or else its exe), told apart from another app with as
   many windows by the name at the end of their titles.
-- **Which windows:** the ones with a taskbar button: visible, top-level, not tool windows, not cloaked (suspended Store
-  apps and windows on other virtual desktops are left out). Store apps are recognised by the app inside
-  ApplicationFrameHost. To leave an app alone, tick it in **Leave apps alone**, which lists the apps with windows open
-  and any left alone that aren't. Its slots are kept, so unticking it puts its windows back where they were.
+- **Scrolling over a button, like 7+ Taskbar Tweaker:** scroll over a window's button, or a combined one, to bring up
+  that app's windows in turn: down for the next in taskbar order, up for the one before. Untick **Scroll to switch
+  windows** to turn it off.
+- **Middle-clicking a button** closes its window, as **Close window** in its menu does, instead of opening another
+  window of the app. A window that asks whether to save still asks. A combined button's middle-click stays Windows'
+  own. As the buttons are read every few seconds, a button whose title changed since is left alone rather than risk
+  closing the wrong window. Untick **Middle-click to close** to turn it off.
+- **Keyboard shortcuts,** listed under **Keyboard shortcuts** in the menu, where **Use keyboard shortcuts** turns them
+  all off or on:
+
+  | Shortcut | Does |
+  |---|---|
+  | Win+Alt+Left / Right | Moves the button of the window in front one place, and saves the order, as dragging it would. With the taskbar grouping each app's buttons, the first or last of an app's windows takes the whole app past its neighbour. |
+  | Win+Alt+O | Puts the buttons back in order. |
+  | Win+Alt+Space | Finds a window: the quick switcher. |
+  | Win+Alt+H | Focuses on the app in front, or stops. |
+
+  If another app has taken one of them, the menu says so next to it, and it does nothing here.
+- **Finding a window:** **Find a window…**, or Win+Alt+Space, opens a search box over the windows, most recently used
+  first, with the one used before the window in front picked, as Alt+Tab does. Type words from a window's title or its
+  app's name to narrow the list, move with the arrow keys, and press Enter or click to bring it up; Escape, or clicking
+  elsewhere, closes it. Windows on other virtual desktops are listed too, marked, and choosing one switches to it.
+- **Focusing on one app:** Win+Alt+H minimises every other app's window on this desktop, leaving the app in front. Press
+  it again to bring back the ones still minimised, and the window that was in front comes to the front again.
+- **Virtual desktops:** a window on another desktop is still open, and keeps its slot: the order is one for every
+  desktop, and each desktop's taskbar shows its own windows in it. Switching to a desktop, or moving a window to it,
+  puts that desktop's buttons in order. (A suspended Store app is cloaked too, and has no button, so it's left out.)
+- **Which windows:** the ones with a taskbar button: visible, top-level and not tool windows. Store apps are
+  recognised by the app inside ApplicationFrameHost. To leave an app alone, tick it in **Leave apps alone**, which
+  lists the apps with windows open and any left alone that aren't. Its slots are kept, so unticking it puts its windows back where they were.
 - **Recognising a window:** each slot remembers the window's app (exe path), window class, title and position. A
   window that opens can only take a free slot of its own app; among those, the same title counts most, then a similar
   title (shared words), the class and the position. An app's window whose title changed still takes that app's free

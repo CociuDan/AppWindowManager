@@ -2,39 +2,55 @@ using System.Runtime.InteropServices;
 
 namespace AppWindowManager;
 
-/// <summary>An open window that has a taskbar button.</summary>
+/// <summary>
+/// An open window that has a taskbar button, or would have on the virtual desktop it's on (<paramref name="Elsewhere"/>).
+/// </summary>
 internal sealed record AppWindow(
-    IntPtr Handle, string ExePath, string ClassName, string Title, int Left, int Top, int Width, int Height, bool Minimized);
+    IntPtr Handle, string ExePath, string ClassName, string Title, int Left, int Top, int Width, int Height, bool Minimized,
+    bool Elsewhere = false);
 
 internal static class AppWindows
 {
     private const string StoreAppFrameClass = "ApplicationFrameWindow";
     private const string StoreAppCoreClass = "Windows.UI.Core.CoreWindow";
 
-    /// <summary>The windows that get a taskbar button, in z-order, leaving out this app's own.</summary>
-    public static IReadOnlyList<AppWindow> Enumerate()
+    /// <summary>
+    /// The windows that get a taskbar button, in z-order, leaving out this app's own; with
+    /// <paramref name="otherDesktops"/>, those on other virtual desktops too.
+    /// </summary>
+    public static IReadOnlyList<AppWindow> Enumerate(bool otherDesktops = false)
     {
         var result = new List<AppWindow>();
         NativeMethods.EnumWindows((hwnd, _) =>
         {
-            if (TryDescribe(hwnd) is { } window)
+            if (TryDescribe(hwnd, otherDesktops) is { } window)
                 result.Add(window);
             return true;
         }, IntPtr.Zero);
         return result;
     }
 
-    /// <summary>The window, if it gets a taskbar button; otherwise null.</summary>
-    public static AppWindow? TryDescribe(IntPtr hwnd)
+    /// <summary>
+    /// The window, if it gets a taskbar button, or with <paramref name="otherDesktops"/>, would on its own virtual
+    /// desktop; otherwise null.
+    /// </summary>
+    public static AppWindow? TryDescribe(IntPtr hwnd, bool otherDesktops = false)
     {
         if (!HasTaskbarButton(hwnd))
             return null;
 
+        // Cloaked: a suspended Store app, which has no button, or a window on another virtual desktop.
+        var elsewhere = false;
+        if (NativeMethods.IsCloaked(hwnd))
+        {
+            if (!otherDesktops || !VirtualDesktops.IsOnOtherDesktop(hwnd))
+                return null;
+            elsewhere = true;
+        }
+
         var title = NativeMethods.TitleOf(hwnd);
         if (title.Length == 0)
-        {
             return null; // buttons are matched to windows by title
-        }
 
         NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
         if (pid == Environment.ProcessId)
@@ -58,12 +74,12 @@ internal static class AppWindows
             rect = NativeMethods.RectOf(hwnd);
 
         return new AppWindow(hwnd, exePath, className, title,
-            rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, minimized);
+            rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, minimized, elsewhere);
     }
 
     /// <summary>
     /// The taskbar's own rule: a visible top-level window gets a button if it asks for one (WS_EX_APPWINDOW), or if it
-    /// has no owner and isn't a tool window. Cloaked windows (suspended Store apps, other virtual desktops) are left out.
+    /// has no owner and isn't a tool window. Whether it's cloaked is up to the caller.
     /// </summary>
     private static bool HasTaskbarButton(IntPtr hwnd)
     {
@@ -82,7 +98,7 @@ internal static class AppWindows
                 return false;
         }
 
-        return !NativeMethods.IsCloaked(hwnd);
+        return true;
     }
 
     /// <summary>

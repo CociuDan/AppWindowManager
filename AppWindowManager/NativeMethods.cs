@@ -3,7 +3,7 @@ using System.Text;
 
 namespace AppWindowManager;
 
-internal static class NativeMethods
+internal static partial class NativeMethods
 {
     public const uint GW_OWNER = 4;
     public const int GWL_STYLE = -16;

@@ -150,6 +150,47 @@ internal static class Ordering
         return entries.RemoveAll(e => !open.Contains(e.Id) && e.LastSeen < cutoff);
     }
 
+    /// <summary>
+    /// The order with the window one place earlier (<paramref name="step"/> -1) or later (+1), as its button would move
+    /// on the taskbar, or null when it's at that end already or isn't in the order.
+    /// <para>
+    /// When the taskbar keeps each app's buttons together, as it does unless grouping is turned off, an app's windows
+    /// sit next to each other in the order. Then a window moves within its app's windows, and the first or last of them
+    /// takes all of them past the neighbouring app's, as only that changes the taskbar. When its app's windows aren't
+    /// together, the taskbar doesn't group them, and it simply changes places with its neighbour.
+    /// </para>
+    /// </summary>
+    /// <param name="groupOf">What the taskbar groups a window's button by.</param>
+    public static List<IntPtr>? MoveOne(IReadOnlyList<IntPtr> order, IntPtr window, int step, Func<IntPtr, string> groupOf)
+    {
+        var at = order.ToList().IndexOf(window);
+        var to = at + Math.Sign(step);
+        if (at < 0 || step == 0 || to < 0 || to >= order.Count)
+            return null;
+
+        var group = groupOf(window);
+        var together = order.Select((h, i) => (h, i)).Where(x => groupOf(x.h) == group).Select(x => x.i).ToList();
+        var grouped = together[^1] - together[0] == together.Count - 1;
+        var result = order.ToList();
+        if (!grouped || groupOf(order[to]) == group)
+        {
+            (result[at], result[to]) = (result[to], result[at]);
+            return result;
+        }
+
+        // The whole app's block goes past the neighbouring block, whatever app that is.
+        var block = result.GetRange(together[0], together.Count);
+        var neighbour = groupOf(order[to]);
+        var neighbourCount = 1;
+        while (to + Math.Sign(step) * neighbourCount is var next && next >= 0 && next < order.Count
+               && groupOf(order[next]) == neighbour)
+            neighbourCount++;
+        result.RemoveRange(together[0], together.Count);
+        var insertAt = step < 0 ? together[0] - neighbourCount : together[0] + neighbourCount;
+        result.InsertRange(insertAt, block);
+        return result;
+    }
+
     private static void Refresh(Entry entry, AppWindow window, DateTime now)
     {
         entry.ClassName = window.ClassName;

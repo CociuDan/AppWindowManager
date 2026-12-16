@@ -2,10 +2,16 @@ using System.Runtime.InteropServices;
 
 namespace AppWindowManager;
 
+/// <summary>Which of the mouse's actions on taskbar buttons are on.</summary>
+internal sealed record TaskbarMouseOptions(bool Drag, bool Scroll, bool MiddleClose);
+
 /// <summary>
-/// Drag and drop on the taskbar, as in 7+ Taskbar Tweaker: press a window's button, drag it along the taskbar, and a
-/// line shows where it will go; let go and it's moved there and the order is saved. A right-click while dragging, or
-/// letting go off the taskbar, cancels.
+/// The mouse on the taskbar's window buttons, as in 7+ Taskbar Tweaker. Scrolling over a button brings up its app's
+/// windows in turn, middle-clicking a button closes its window, and buttons can be dragged.
+/// <para>
+/// Drag and drop: press a window's button, drag it along the taskbar, and a line shows where it will go; let go and
+/// it's moved there and the order is saved. A right-click while dragging, or letting go off the taskbar, cancels.
+/// </para>
 /// <para>
 /// A low-level mouse hook sees the left button pressed on a window's button first, and holds the press back from the
 /// taskbar until it knows what it is. Let go without moving: the click is passed on, so the window comes up or
@@ -26,6 +32,7 @@ internal sealed class TaskbarDrag : IDisposable
     private static readonly TimeSpan PreviewWait = TimeSpan.FromMilliseconds(150);
 
     private readonly Func<TaskbarLayout> _layout;
+    private readonly Func<TaskbarMouseOptions> _options;
     private readonly Action _pressed;
     private readonly Action<IReadOnlyList<IntPtr>, bool> _dropped;
     private readonly ButtonMover _mover = new();
@@ -50,8 +57,10 @@ internal sealed class TaskbarDrag : IDisposable
     private bool _horizontal;
     private bool _dragging;
     private bool _swallowRightUp;
+    private IntPtr _middle; // the window whose button the middle button went down on
 
     /// <param name="layout">The latest taskbar layout; called on the hook's thread, so it must only read a field.</param>
+    /// <param name="options">The actions that are on; called on the hook's thread, so it must only read fields.</param>
     /// <param name="pressed">Run on the UI thread when a window's button is pressed, to read the layout afresh.</param>
     /// <param name="dropped">
     /// Run on the UI thread with the windows' new order when a button is dropped somewhere new, and whether the buttons
@@ -59,10 +68,11 @@ internal sealed class TaskbarDrag : IDisposable
     /// </param>
     /// <param name="ui">The UI thread.</param>
     /// <param name="hook">The DLL in Explorer, when it's there: thumbnails are then moved live, as in 7+.</param>
-    public TaskbarDrag(Func<TaskbarLayout> layout, Action pressed, Action<IReadOnlyList<IntPtr>, bool> dropped,
-        SynchronizationContext ui, Func<TaskbarHook?> hook)
+    public TaskbarDrag(Func<TaskbarLayout> layout, Func<TaskbarMouseOptions> options, Action pressed,
+        Action<IReadOnlyList<IntPtr>, bool> dropped, SynchronizationContext ui, Func<TaskbarHook?> hook)
     {
         _layout = layout;
+        _options = options;
         _explorer = hook;
         _pressed = pressed;
         _dropped = dropped;
@@ -137,9 +147,9 @@ internal sealed class TaskbarDrag : IDisposable
         _callback = OnMouse;
         _hook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _callback, NativeMethods.GetModuleHandle(null), 0);
         if (_hook == IntPtr.Zero)
-            Log.Error($"Could not watch the mouse, so taskbar buttons can't be dragged (error {Marshal.GetLastWin32Error()}).");
+            Log.Error($"Could not watch the mouse, so taskbar buttons can't be dragged, scrolled over or middle-clicked (error {Marshal.GetLastWin32Error()}).");
         else
-            Log.Info("Dragging taskbar buttons is on.");
+            Log.Info("Watching the mouse on the taskbar.");
         _ready.Set();
 
         Application.Run(); // this thread's message loop, which the hook's calls come through
@@ -184,7 +194,13 @@ internal sealed class TaskbarDrag : IDisposable
                 bool swallow;
                 try
                 {
-                    swallow = Handle((int)wParam, new Point(info.pt.X, info.pt.Y));
+                    var point = new Point(info.pt.X, info.pt.Y);
+                    swallow = (int)wParam switch
+                    {
+                        NativeMethods.WM_MOUSEWHEEL => Scroll(point, (short)(info.mouseData >> 16)),
+                        NativeMethods.WM_MBUTTONDOWN or NativeMethods.WM_MBUTTONUP => Middle((int)wParam, point),
+                        _ => Handle((int)wParam, point),
+                    };
                 }
                 catch (Exception ex)
                 {
@@ -199,6 +215,91 @@ internal sealed class TaskbarDrag : IDisposable
         return NativeMethods.CallNextHookEx(_hook, code, wParam, lParam);
     }
 
+    /// <summary>
+    /// Scrolling over a window's button, or a combined one, brings up its app's windows in turn: the next one in taskbar
+    /// order scrolling down, the one before scrolling up, starting from the one in front if it's one of them. Returns
+    /// whether to hold the scroll back from Windows, which does nothing with it there.
+    /// </summary>
+    private bool Scroll(Point point, int delta)
+    {
+        if (!_options().Scroll || _window != IntPtr.Zero || delta == 0)
+            return false;
+        var layout = _layout();
+        var windows = layout.GroupAt(point)?.Windows;
+        var over = layout.WindowAt(point);
+        if (windows is null && over == IntPtr.Zero)
+            return false;
+
+        // Which of the windows are the app's is worked out after the hook has answered: it takes asking Windows.
+        var bar = layout.Buttons.Where(b => b.IsWindow).Select(b => b.Window).ToList();
+        _own!.Post(_ =>
+        {
+            var cycle = windows ?? SameApp(over, bar);
+            var active = NativeMethods.ForegroundAppWindow();
+            var at = cycle.ToList().IndexOf(active);
+            var step = delta < 0 ? 1 : -1;
+            var next = at < 0
+                ? (step > 0 ? cycle[0] : cycle[^1])
+                : cycle[(at + step + cycle.Count) % cycle.Count];
+            if (NativeMethods.IsWindow(next))
+                NativeMethods.SwitchToThisWindow(next, true);
+        }, null);
+        return true;
+    }
+
+    /// <summary>The windows whose buttons are grouped with the window's on the taskbar, in taskbar order, it included.</summary>
+    private static List<IntPtr> SameApp(IntPtr window, List<IntPtr> bar)
+    {
+        var app = GroupOf(window);
+        return bar.Where(h => h == window || GroupOf(h) == app).ToList();
+    }
+
+    /// <summary>What the taskbar groups the window's button under: the AppUserModelID it set, or else its exe.</summary>
+    private static string GroupOf(IntPtr window)
+    {
+        NativeMethods.GetWindowThreadProcessId(window, out var pid);
+        return NativeMethods.AppIdOf(window) ?? NativeMethods.ExePathOf(pid);
+    }
+
+    /// <summary>
+    /// Middle-clicking a window's own button closes the window, as its Close window does, rather than opening another
+    /// of its app. A combined button's middle-click is Windows' own. Returns whether to hold the click back from Windows.
+    /// </summary>
+    private bool Middle(int message, Point point)
+    {
+        if (message == NativeMethods.WM_MBUTTONDOWN)
+        {
+            _middle = IntPtr.Zero;
+            if (!_options().MiddleClose || _window != IntPtr.Zero)
+                return false;
+            var layout = _layout();
+            if (layout.GroupAt(point) is not null)
+                return false;
+            var button = layout.Buttons.FirstOrDefault(b => b.IsWindow && b.Button.Bounds.Contains(point));
+            if (button is null)
+                return false;
+            _middle = button.Window;
+            return true;
+        }
+
+        if (_middle == IntPtr.Zero)
+            return false;
+        var window = _middle;
+        _middle = IntPtr.Zero;
+        var released = _layout().Buttons.FirstOrDefault(b => b.Window == window && b.Button.Bounds.Contains(point));
+        if (released is null)
+            return true; // let go off the button: nothing, as with a click
+
+        // The layout is read every few seconds: only the window still titled as its button was is closed.
+        var name = released.Button.Name;
+        _own!.Post(_ =>
+        {
+            if (NativeMethods.IsWindow(window) && NativeMethods.TitleOf(window) == name)
+                NativeMethods.PostMessage(window, NativeMethods.WM_SYSCOMMAND, NativeMethods.SC_CLOSE, IntPtr.Zero);
+        }, null);
+        return true;
+    }
+
     /// <summary>Follows a press on a window's button. Returns whether to hold the mouse message back from Windows.</summary>
     private bool Handle(int message, Point point)
     {
@@ -206,6 +307,8 @@ internal sealed class TaskbarDrag : IDisposable
         {
             case NativeMethods.WM_LBUTTONDOWN:
             {
+                if (!_options().Drag)
+                    return false;
                 var layout = _layout();
                 // A thumbnail in the preview of a combined button.
                 if (ThumbnailsAt(point) is { } previewBounds)
@@ -425,13 +528,13 @@ internal sealed class TaskbarDrag : IDisposable
         _mover.Dispose();
     }
 
+    /// <summary>A combined button's preview: the button's name, how many thumbnails, and how long each is.</summary>
+    private sealed record Preview(string Name, int Count, double Thumbnail);
+
     /// <summary>
     /// Puts buttons back on the taskbar, in the order asked, on a thread of its own: each takes a call into Explorer,
     /// which the mouse hook mustn't wait for.
     /// </summary>
-    /// <summary>A combined button's preview: the button's name, how many thumbnails, and how long each is.</summary>
-    private sealed record Preview(string Name, int Count, double Thumbnail);
-
     private sealed class ButtonMover : IDisposable
     {
         private readonly System.Collections.Concurrent.BlockingCollection<(List<IntPtr>, Preview?)> _work = [];

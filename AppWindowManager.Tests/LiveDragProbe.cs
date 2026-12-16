@@ -38,7 +38,8 @@ public class LiveDragProbe(ITestOutputHelper output)
         var ui = new WindowsFormsSynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(ui);
         TaskbarDrag.AcceptInjected = true;
-        using var drag = new TaskbarDrag(() => layout, () => output.WriteLine("  pressed"),
+        using var drag = new TaskbarDrag(() => layout, () => new TaskbarMouseOptions(true, false, false),
+            () => output.WriteLine("  pressed"),
             (order, applied) =>
             {
                 output.WriteLine($"  dropped, applied={applied}: {Show(order)}");

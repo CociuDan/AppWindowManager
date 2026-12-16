@@ -22,6 +22,30 @@ internal sealed class TrayContext : ApplicationContext
     private volatile TaskbarHook? _hook; // the DLL in Explorer, for live thumbnail drags; null when it couldn't be set
     private readonly System.Windows.Forms.Timer _hookCheck = new() { Interval = 5000 };
     private string? _hookProblem;
+    private volatile TaskbarMouseOptions _mouse = new(false, false, false); // read by the mouse hook's thread
+    private readonly HotKeys _hotKeys = new();
+    private readonly FocusMode _focus = new();
+    private WindowSwitcher? _switcher;
+
+    // The keyboard shortcuts: Win+Alt with a key Windows 10 doesn't use. One another app has taken is marked in the menu.
+    private const uint WinAlt = NativeMethods.MOD_WIN | NativeMethods.MOD_ALT;
+    private static readonly HotKey MoveBackKey = new(WinAlt, Keys.Left, "Win+Alt+Left", Repeats: true);
+    private static readonly HotKey MoveOnKey = new(WinAlt, Keys.Right, "Win+Alt+Right", Repeats: true);
+    private static readonly HotKey PutBackKey = new(WinAlt, Keys.O, "Win+Alt+O");
+    private static readonly HotKey FindKey = new(WinAlt, Keys.Space, "Win+Alt+Space");
+    private static readonly HotKey FocusKey = new(WinAlt, Keys.H, "Win+Alt+H");
+
+    /// <summary>The shortcuts as the menu lists them: the keys as written, what they do, and the shortcuts themselves.</summary>
+    private static readonly (string Keys, string Does, HotKey[] HotKeys)[] ShortcutList =
+    [
+        ($"{MoveBackKey.Text} / Right", "Move the button of the window in front", [MoveBackKey, MoveOnKey]),
+        (PutBackKey.Text, "Put the buttons back in order", [PutBackKey]),
+        (FindKey.Text, "Find a window", [FindKey]),
+        (FocusKey.Text, "Focus on the app in front, or stop", [FocusKey]),
+    ];
+
+    private readonly List<(ToolStripMenuItem Item, string Does, HotKey[] HotKeys)> _shortcutItems = [];
+
     private readonly RegisteredWaitHandle _announceWait;
     private readonly SynchronizationContext _ui;
 
@@ -55,7 +79,26 @@ internal sealed class TrayContext : ApplicationContext
 
         // The settings, which once took editing order.json with the app closed.
         var drag = new ToolStripMenuItem("Drag to reorder") { CheckOnClick = true };
-        drag.Click += (_, _) => SetDragToReorder(drag.Checked);
+        drag.Click += (_, _) => ChangeMouse(s => s.DragToReorder = drag.Checked, $"dragging buttons {OnOff(drag.Checked)}");
+        var scroll = new ToolStripMenuItem("Scroll to switch windows") { CheckOnClick = true };
+        scroll.Click += (_, _) => ChangeMouse(s => s.ScrollToSwitch = scroll.Checked, $"scrolling over buttons {OnOff(scroll.Checked)}");
+        var middle = new ToolStripMenuItem("Middle-click to close") { CheckOnClick = true };
+        middle.Click += (_, _) => ChangeMouse(s => s.MiddleClickToClose = middle.Checked, $"middle-click to close {OnOff(middle.Checked)}");
+        var shortcutsOn = new ToolStripMenuItem("Use keyboard shortcuts") { CheckOnClick = true };
+        shortcutsOn.Click += (_, _) =>
+        {
+            _manager.ChangeSetting(s => s.KeyboardShortcuts = shortcutsOn.Checked, $"keyboard shortcuts {OnOff(shortcutsOn.Checked)}");
+            ApplyShortcuts();
+        };
+        var shortcuts = new ToolStripMenuItem("Keyboard shortcuts");
+        shortcuts.DropDownItems.Add(shortcutsOn);
+        shortcuts.DropDownItems.Add(new ToolStripSeparator());
+        foreach (var (keys, does, hotKeys) in ShortcutList)
+        {
+            var item = new ToolStripMenuItem(does) { ShortcutKeyDisplayString = keys, Enabled = false };
+            shortcuts.DropDownItems.Add(item);
+            _shortcutItems.Add((item, does, hotKeys));
+        }
         var leaveAlone = new ToolStripMenuItem("Leave apps alone");
         leaveAlone.DropDownItems.Add(new ToolStripMenuItem("…")); // filled in as it opens; one item shows the arrow
         leaveAlone.DropDownOpening += (_, _) => FillLeaveAlone(leaveAlone);
@@ -78,10 +121,13 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_skipItem);
         menu.Items.Add(_updateSeparator);
 
-        menu.Items.Add("Put the buttons back in order", null,
-            (_, _) => Log.Start(() => _manager.ApplyAsync("asked from the menu"), "Putting the buttons back in order"));
+        menu.Items.Add("Put the buttons back in order", null, (_, _) => PutButtonsBack());
+        menu.Items.Add("Find a window…", null, (_, _) => FindWindow());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(drag);
+        menu.Items.Add(scroll);
+        menu.Items.Add(middle);
+        menu.Items.Add(shortcuts);
         menu.Items.Add(leaveAlone);
         menu.Items.Add(moveBy);
         menu.Items.Add(startWithWindows);
@@ -115,6 +161,9 @@ internal sealed class TrayContext : ApplicationContext
         {
             startWithWindows.Checked = Startup.IsEnabled;
             drag.Checked = _manager.Settings.DragToReorder;
+            scroll.Checked = _manager.Settings.ScrollToSwitch;
+            middle.Checked = _manager.Settings.MiddleClickToClose;
+            shortcutsOn.Checked = _manager.Settings.KeyboardShortcuts;
             reAdd.Checked = _manager.Settings.ReorderMethod == ReorderMethod.TaskbarList;
             hideShow.Checked = _manager.Settings.ReorderMethod == ReorderMethod.HideShow;
             Log.Start(FollowWorkInProgressAsync, "Following the updater's work");
@@ -139,7 +188,7 @@ internal sealed class TrayContext : ApplicationContext
         _taskbarWatcher = new TaskbarWatcher(() =>
         {
             Log.Start(_manager.OnTaskbarRecreatedAsync, "Putting the buttons back after Explorer restarted");
-            if (_drag is not null)
+            if (_manager.Settings.DragToReorder)
                 StartHook();
         });
         _announceWait = ThreadPool.RegisterWaitForSingleObject(announceRequests,
@@ -152,8 +201,8 @@ internal sealed class TrayContext : ApplicationContext
             if (_hook is not { IsAlive: true })
                 StartHook();
         };
-        if (_manager.Settings.DragToReorder)
-            StartDragging();
+        ApplyMouse();
+        ApplyShortcuts();
         if (announce)
             Announce();
 
@@ -288,39 +337,84 @@ internal sealed class TrayContext : ApplicationContext
             Log.Info($"The updater didn't confirm skipping version {version}.");
     }
 
-    private void SetDragToReorder(bool on)
+    private static string OnOff(bool on) => on ? "on" : "off";
+
+    private void PutButtonsBack() =>
+        Log.Start(() => _manager.ApplyAsync("asked for"), "Putting the buttons back in order");
+
+    private void FindWindow()
     {
-        _manager.SetDragToReorder(on);
-        if (on)
-            StartDragging();
-        else
-            StopDragging();
+        _switcher ??= new WindowSwitcher();
+        _switcher.Open();
+    }
+
+    private void ChangeMouse(Action<Settings> change, string what)
+    {
+        _manager.ChangeSetting(change, what);
+        ApplyMouse();
     }
 
     /// <summary>
-    /// Sets the mouse hook that turns presses on the taskbar into drags, and the DLL in Explorer that moves thumbnails.
+    /// Watches the mouse on the taskbar while any of its actions is on, and sets the DLL in Explorer, which moves
+    /// thumbnails, while dragging is on. Each comes off when it's not needed, so the taskbar is Windows' own again.
     /// </summary>
-    private void StartDragging()
+    private void ApplyMouse()
     {
-        if (_drag is not null)
-            return;
-        StartHook();
-        _hookCheck.Start();
-        _manager.Hook = () => _hook is { IsAlive: true } hook ? hook : null;
-        _drag = new TaskbarDrag(() => _manager.Layout, _manager.RefreshLayout, _manager.OnDropped, _ui,
-            () => _hook is { IsAlive: true } hook ? hook : null);
+        var settings = _manager.Settings;
+        _mouse = new TaskbarMouseOptions(settings.DragToReorder, settings.ScrollToSwitch, settings.MiddleClickToClose);
+
+        if (settings.DragToReorder && !_hookCheck.Enabled)
+        {
+            StartHook();
+            _hookCheck.Start();
+            _manager.Hook = () => _hook is { IsAlive: true } hook ? hook : null;
+        }
+        else if (!settings.DragToReorder && _hookCheck.Enabled)
+        {
+            _hookCheck.Stop();
+            _manager.Hook = null;
+            _hook?.Dispose();
+            _hook = null;
+            _hookProblem = null;
+        }
+
+        var needed = _mouse.Drag || _mouse.Scroll || _mouse.MiddleClose;
+        if (needed && _drag is null)
+        {
+            _drag = new TaskbarDrag(() => _manager.Layout, () => _mouse, _manager.RefreshLayout, _manager.OnDropped, _ui,
+                () => _hook is { IsAlive: true } hook ? hook : null);
+        }
+        else if (!needed && _drag is not null)
+        {
+            _drag.Dispose();
+            _drag = null;
+        }
     }
 
-    /// <summary>Takes the mouse hook off and the DLL out of Explorer, so the taskbar is Windows' own again.</summary>
-    private void StopDragging()
+    /// <summary>
+    /// Takes the keyboard shortcuts while they're on, and gives them back while they're off. The menu marks any that
+    /// another app has taken.
+    /// </summary>
+    private void ApplyShortcuts()
     {
-        _hookCheck.Stop();
-        _drag?.Dispose();
-        _drag = null;
-        _manager.Hook = null;
-        _hook?.Dispose();
-        _hook = null;
-        _hookProblem = null;
+        _hotKeys.Clear();
+        var taken = new HashSet<HotKey>();
+        if (_manager.Settings.KeyboardShortcuts)
+        {
+            Take(MoveBackKey, () => _manager.MoveActive(-1));
+            Take(MoveOnKey, () => _manager.MoveActive(1));
+            Take(PutBackKey, PutButtonsBack);
+            Take(FindKey, FindWindow);
+            Take(FocusKey, _focus.Toggle);
+        }
+        foreach (var (item, does, hotKeys) in _shortcutItems)
+            item.Text = hotKeys.Any(taken.Contains) ? $"{does} (taken by another app)" : does;
+
+        void Take(HotKey hotKey, Action action)
+        {
+            if (!_hotKeys.Add(hotKey, action))
+                taken.Add(hotKey);
+        }
     }
 
     /// <summary>
@@ -422,6 +516,8 @@ internal sealed class TrayContext : ApplicationContext
             _updater.Dispose();
             _updateFont.Dispose();
             _drag?.Dispose();
+            _hotKeys.Dispose();
+            _switcher?.Dispose();
             _hookCheck.Dispose();
             _hook?.Dispose();
             _taskbarWatcher.DestroyHandle();

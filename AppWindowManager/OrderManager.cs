@@ -93,7 +93,7 @@ internal sealed class OrderManager : IDisposable
         _busy = true;
         try
         {
-            var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle)).ToList();
+            var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle) && !w.Elsewhere).ToList();
             var desired = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
             var method = _state.Settings.ReorderMethod;
 
@@ -153,12 +153,12 @@ internal sealed class OrderManager : IDisposable
         }
     }
 
-    /// <summary>Turns dragging buttons and thumbnails on or off, saved for next time.</summary>
-    public void SetDragToReorder(bool on)
+    /// <summary>Changes a setting and saves it for next time; <paramref name="what"/> says what changed, for the log.</summary>
+    public void ChangeSetting(Action<Settings> change, string what)
     {
-        _state.Settings.DragToReorder = on;
+        change(_state.Settings);
         Save();
-        Log.Info($"Dragging buttons turned {(on ? "on" : "off")}.");
+        Log.Info($"Setting changed: {what}.");
     }
 
     /// <summary>Changes how buttons are moved, and moves them that way to show it works.</summary>
@@ -184,6 +184,24 @@ internal sealed class OrderManager : IDisposable
         Sync();
     }
 
+    /// <summary>
+    /// Moves the button of the window in front one place along the taskbar (<paramref name="step"/> -1 or +1), and
+    /// saves the order, as dragging it there would.
+    /// </summary>
+    public void MoveActive(int step)
+    {
+        var active = NativeMethods.ForegroundAppWindow();
+        var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle) && !w.Elsewhere).ToList();
+        if (windows.All(w => w.Handle != active))
+            return;
+        var groups = windows.ToDictionary(w => w.Handle, GroupOf);
+        var order = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
+        if (Ordering.MoveOne(order, active, step, h => groups[h]) is not { } moved)
+            return;
+        Log.Info($"Moving the button of the window in front {(step < 0 ? "back" : "on")} one place.");
+        OnDropped(moved, false);
+    }
+
     private void OnWindowEvent(IntPtr hwnd, uint eventType)
     {
         var known = _map.ContainsKey(hwnd);
@@ -197,9 +215,12 @@ internal sealed class OrderManager : IDisposable
 
         // A window that just opened and got its real title may be another of its app's remembered windows, and so may
         // one whose slot isn't confirmed by its title yet, such as Word's start screen once a document opens in it.
+        // A window that left or joined this virtual desktop: on joining, its button goes to its place among the others.
         if (known)
         {
-            if (WindowEvents.IsNameChange(eventType) && (IsSettling(hwnd) || _unconfirmed.Contains(hwnd)))
+            if (WindowEvents.IsCloakChange(eventType))
+                ScheduleSync();
+            else if (WindowEvents.IsNameChange(eventType) && (IsSettling(hwnd) || _unconfirmed.Contains(hwnd)))
                 ScheduleSync();
             return;
         }
@@ -247,7 +268,8 @@ internal sealed class OrderManager : IDisposable
         foreach (var window in fresh)
             _openedAt[window.Handle] = now;
 
-        var moved = false;
+        // Windows that came to this virtual desktop, as when switching to it, have buttons to put in their places.
+        var moved = windows.Any(w => !w.Elsewhere && previous.TryGetValue(w.Handle, out var before) && before.Elsewhere);
         var settling = windows.Where(w => _openedAt.ContainsKey(w.Handle)).ToList();
         if (settling.Count > 0)
         {
@@ -282,7 +304,7 @@ internal sealed class OrderManager : IDisposable
         Save();
 
         if (moved)
-            _ = ApplyAsync(fresh.Count > 0 ? "windows opened" : "windows recognised");
+            _ = ApplyAsync(fresh.Count > 0 ? "windows opened" : "windows recognised or came to this desktop");
         else
             RefreshLayout();
     }
@@ -318,9 +340,13 @@ internal sealed class OrderManager : IDisposable
         Save();
     }
 
+    /// <summary>
+    /// The open windows, those on other virtual desktops included: they're still open, with their slots, though only
+    /// the ones on this desktop have buttons on its taskbar to move or read.
+    /// </summary>
     private List<AppWindow> ReadWindows()
     {
-        _open = AppWindows.Enumerate().Where(w => !IsIgnored(w.ExePath)).ToList();
+        _open = AppWindows.Enumerate(otherDesktops: true).Where(w => !IsIgnored(w.ExePath)).ToList();
         return _open;
     }
 
@@ -332,7 +358,7 @@ internal sealed class OrderManager : IDisposable
     /// <summary>The windows' handles in taskbar order, with their current titles; null when it can't be read.</summary>
     private static IReadOnlyList<IntPtr>? ReadTaskbarOrder(IEnumerable<IntPtr> handles)
     {
-        var windows = handles.Select(AppWindows.TryDescribe).OfType<AppWindow>().ToList();
+        var windows = handles.Select(h => AppWindows.TryDescribe(h)).OfType<AppWindow>().ToList();
         return Taskbar.TryGetOrder(windows, out _, out _)?.Select(w => w.Handle).ToList();
     }
 
@@ -360,7 +386,7 @@ internal sealed class OrderManager : IDisposable
             return;
         FinishSettling();
 
-        var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle)).ToList();
+        var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle) && !w.Elsewhere).ToList();
         _busy = true;
         TaskbarLayout layout;
         try
@@ -419,7 +445,7 @@ internal sealed class OrderManager : IDisposable
             do
             {
                 _readLayoutAgain = false;
-                var windows = _open.Where(w => _map.ContainsKey(w.Handle)).ToList();
+                var windows = _open.Where(w => _map.ContainsKey(w.Handle) && !w.Elsewhere).ToList();
                 await ReadLayoutAsync(windows);
             }
             while (_readLayoutAgain);

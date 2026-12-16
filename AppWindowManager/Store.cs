@@ -30,6 +30,15 @@ internal sealed class Settings
     /// <summary>Whether windows' buttons can be dragged to a new place on the taskbar, as with 7+ Taskbar Tweaker.</summary>
     public bool DragToReorder { get; set; } = true;
 
+    /// <summary>Whether scrolling over a window's button brings up its app's windows in turn.</summary>
+    public bool ScrollToSwitch { get; set; } = true;
+
+    /// <summary>Whether middle-clicking a window's button closes the window, rather than opening another.</summary>
+    public bool MiddleClickToClose { get; set; } = true;
+
+    /// <summary>Whether the keyboard shortcuts are on.</summary>
+    public bool KeyboardShortcuts { get; set; } = true;
+
     /// <summary>Exe paths of apps whose windows are left alone.</summary>
     public List<string> IgnoredApps { get; set; } = [];
 
