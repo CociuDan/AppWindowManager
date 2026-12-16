@@ -301,6 +301,32 @@ internal sealed class TaskbarDrag : IDisposable
     }
 
     /// <summary>Follows a press on a window's button. Returns whether to hold the mouse message back from Windows.</summary>
+    private const int MaxPressesNoted = 20;
+    private int _pressesNoted;
+
+    /// <summary>
+    /// Says in the log that a press on the taskbar wasn't on a button it knows, with the nearest one, so a taskbar read
+    /// wrongly, or not at all, shows. Only the first few, and written off the hook's thread so the mouse doesn't wait.
+    /// </summary>
+    private void NotePress(Point point, TaskbarLayout layout)
+    {
+        if (_pressesNoted >= MaxPressesNoted || !TaskbarDiagnostics.IsOnTaskbar(point))
+            return;
+        _pressesNoted++;
+        var nearest = layout.Buttons
+            .Select(b => b.Button)
+            .Where(b => !b.Hidden)
+            .MinBy(b => Math.Abs(b.Bounds.Left + b.Bounds.Width / 2 - point.X) + Math.Abs(b.Bounds.Top + b.Bounds.Height / 2 - point.Y));
+        var near = nearest is null
+            ? ""
+            : $"; the nearest, \"{nearest.Name}\", is at {nearest.Bounds.X},{nearest.Bounds.Y} size {nearest.Bounds.Width}x{nearest.Bounds.Height}";
+        var problem = layout.Problem is { } p ? $" ({p})" : "";
+        var last = _pressesNoted == MaxPressesNoted ? " Further ones aren't logged." : "";
+        var message = $"A press on the taskbar at {point.X},{point.Y} isn't on a window's button it knows: " +
+                      $"{layout.Buttons.Count} known{problem}{near}.{last}";
+        ThreadPool.QueueUserWorkItem(_ => Log.Info(message));
+    }
+
     private bool Handle(int message, Point point)
     {
         switch (message)
@@ -327,7 +353,10 @@ internal sealed class TaskbarDrag : IDisposable
 
                 var window = layout.WindowAt(point);
                 if (window == IntPtr.Zero)
+                {
+                    NotePress(point, layout);
                     return false;
+                }
                 _thumbnail = null;
                 _window = window;
                 _origin = point;

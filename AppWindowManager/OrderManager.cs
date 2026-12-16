@@ -461,22 +461,45 @@ internal sealed class OrderManager : IDisposable
         // In their saved order, which is the order of a combined button's thumbnails once the buttons are put in it.
         var inOrder = Ordering.InSavedOrder(windows, _state.Entries, _map).ToList();
         var changes = _layoutChanges;
-        var layout = await Task.Run(() =>
+        var (layout, read, buttons) = await Task.Run(() =>
         {
             try
             {
                 var hook = Hook?.Invoke();
-                return TaskbarLayout.Build(inOrder, Taskbar.GetButtons(), GroupOf,
+                var found = Taskbar.GetButtons();
+                var built = TaskbarLayout.Build(inOrder, found, GroupOf,
                     hook is null ? null : group => hook.Order(group[0], TimeSpan.FromSeconds(1)));
+                return (built, Taskbar.LastRead, found.Count);
             }
             catch (Exception ex)
             {
-                return TaskbarLayout.Failed($"{ex.GetType().Name}: {ex.Message}");
+                return (TaskbarLayout.Failed($"{ex.GetType().Name}: {ex.Message}"), Taskbar.LastRead, 0);
             }
         });
         if (changes == _layoutChanges)
             _layout = layout;
+        LogLayout(layout, read, buttons, windows.Count);
         return layout;
+    }
+
+    private string? _lastLayoutSummary;
+
+    /// <summary>
+    /// Says in the log what reading the taskbar found, when that changes: how many buttons, how many of them were
+    /// matched to windows, and why not. When none was found with windows open, it also lists the taskbars' windows, to
+    /// see how this Windows builds its taskbar.
+    /// </summary>
+    private void LogLayout(TaskbarLayout layout, string read, int buttons, int windows)
+    {
+        var problem = layout.Problem is { } p ? $"; {p} ({layout.Detail})" : "";
+        var summary = $"Read the taskbar: {buttons} buttons, {layout.Buttons.Count} of them matched to the " +
+                      $"{windows} windows open{problem}. Found: {read}.";
+        if (summary == _lastLayoutSummary)
+            return;
+        _lastLayoutSummary = summary;
+        Log.Info(summary);
+        if (buttons == 0 && windows > 0)
+            Log.Info("No taskbar buttons found. The taskbar's windows:" + Environment.NewLine + TaskbarDiagnostics.DescribeTaskbars());
     }
 
     /// <summary>What the taskbar groups the window's button under: the AppUserModelID it set, or else its app.</summary>

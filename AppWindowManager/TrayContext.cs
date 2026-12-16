@@ -198,6 +198,7 @@ internal sealed class TrayContext : ApplicationContext
             (_, _) => _ui.Post(_ => Announce(), null), null, Timeout.Infinite, executeOnlyOnce: false);
 
         Startup.Refresh();
+        Log.Info("The taskbar's windows:" + Environment.NewLine + TaskbarDiagnostics.DescribeTaskbars());
         _manager.Start();
         _hookCheck.Tick += (_, _) =>
         {

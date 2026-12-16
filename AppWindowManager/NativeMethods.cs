@@ -30,6 +30,7 @@ internal static partial class NativeMethods
     public static readonly Guid IID_IAccessible = new("618736E0-3C3D-11CF-810C-00AA00389B71");
 
     public const int STATE_SYSTEM_INVISIBLE = 0x8000;
+    public const uint GA_PARENT = 1;
     public const uint GA_ROOT = 2;
 
     [DllImport("user32.dll")]

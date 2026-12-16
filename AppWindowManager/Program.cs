@@ -27,7 +27,7 @@ internal static class Program
         }
 
         var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "unknown";
-        Log.Info($"Version {version} started with arguments: {string.Join(' ', args)}");
+        Log.Info($"Version {version} started on {TaskbarDiagnostics.WindowsVersion()} with arguments: {string.Join(' ', args)}");
 
         try
         {

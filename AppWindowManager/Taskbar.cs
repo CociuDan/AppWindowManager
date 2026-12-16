@@ -25,6 +25,10 @@ internal sealed record TaskbarButton(string Name, int Bar, Rectangle Bounds, boo
 /// <summary>Reads and changes the order of taskbar buttons (Windows 10 taskbar).</summary>
 internal static class Taskbar
 {
+    private static volatile string _lastRead = "not read yet";
+
+    /// <summary>What the last read of the taskbars found: each one's task list and how many entries it had. For the log.</summary>
+    public static string LastRead => _lastRead;
 
     /// <summary>
     /// The windows sorted by where their buttons are on the taskbar (primary taskbar first, then the others from left
@@ -366,11 +370,29 @@ internal static class Taskbar
         }, IntPtr.Zero);
         trays.AddRange(secondaries.OrderBy(h => NativeMethods.RectOf(h).Left).ThenBy(h => NativeMethods.RectOf(h).Top));
 
+        var found = new List<string>();
+        try
+        {
+            if (trays.Count == 0)
+                found.Add("no taskbar window (Shell_TrayWnd)");
+            VisitTrays(trays, visit, found);
+        }
+        finally
+        {
+            _lastRead = string.Join("; ", found);
+        }
+    }
+
+    private static void VisitTrays(List<IntPtr> trays, Func<IAccessible, object, int, bool, bool> visit, List<string> found)
+    {
         for (var bar = 0; bar < trays.Count; bar++)
         {
             var taskList = FindDescendant(trays[bar], "MSTaskListWClass");
             if (taskList == IntPtr.Zero)
+            {
+                found.Add($"taskbar {bar} ({NativeMethods.ClassNameOf(trays[bar])}): no task list (MSTaskListWClass)");
                 continue;
+            }
 
             var trayRect = NativeMethods.RectOf(trays[bar]);
             var horizontal = trayRect.Right - trayRect.Left >= trayRect.Bottom - trayRect.Top;
@@ -387,6 +409,10 @@ internal static class Taskbar
             hr = NativeMethods.AccessibleChildren(list, 0, count, children, out var obtained);
             if (hr < 0)
                 Marshal.ThrowExceptionForHR(hr);
+            var listRect = NativeMethods.RectOf(taskList);
+            found.Add($"taskbar {bar}: task list 0x{taskList:X} {(NativeMethods.IsWindowVisible(taskList) ? "shown" : "hidden")} " +
+                      $"at {listRect.Left},{listRect.Top} size {listRect.Right - listRect.Left}x{listRect.Bottom - listRect.Top}, " +
+                      $"{obtained} entries");
 
             for (var i = 0; i < obtained; i++)
             {
