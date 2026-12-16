@@ -48,13 +48,17 @@ document's name, leaving out the app's name, the file extension and Office's bra
 | `AppWindowManager.Tests/` | C# (xUnit) | Unit tests. |
 
 - **No window, like 7+ Taskbar Tweaker:** the app has only its notification-area icon. Its menu has:
-  - **Put the buttons back in order**, and **Find a window…**, the quick switcher
+  - **Put the app icons back in order**, and **Find a window…**, the quick switcher
   - the settings: **Drag to reorder**, **Scroll to switch windows**, **Middle-click to close**, **Keyboard
-    shortcuts**, **Leave apps alone**, **Move buttons by** and **Start with Windows**, each described below
+    shortcuts**, **Don't reorder** and **Start with Windows**, each described below
   - **Check for updates**, **Check for updates automatically** and the version, and **Update to *version*** when one
     is ready (see [Updates](#updates))
-  - **Open log**, which opens the log in the app Windows opens `.log` files with, or Notepad
+  - **Troubleshooting**: **Open log**, which opens the log in the app Windows opens `.log` files with, or Notepad, and
+    the other way of moving app icons (see **Moving buttons** below)
   - **Exit**
+
+  The app icons are the taskbar's buttons: one for each open window, or one for an app's windows when Windows combines
+  them. The rest of this README calls them buttons.
 
   Opened by hand, or again while it runs, it says in a notification that it's running.
 - **Dragging buttons, like 7+ Taskbar Tweaker:** press a window's button on the taskbar and drag it along the
@@ -99,7 +103,7 @@ document's name, leaving out the app's name, the file extension and Office's bra
 
   | Shortcut | Does |
   |---|---|
-  | Win+Alt+Left / Right | Moves the button of the window in front one place, and saves the order, as dragging it would. With the taskbar grouping each app's buttons, the first or last of an app's windows takes the whole app past its neighbour. |
+  | Win+Alt+Left / Right | Moves the app icon of the window in front one place, and saves the order, as dragging it would. With the taskbar grouping each app's buttons, the first or last of an app's windows takes the whole app past its neighbour. |
   | Win+Alt+O | Puts the buttons back in order. |
   | Win+Alt+Space | Finds a window: the quick switcher. |
   | Win+Alt+H | Focuses on the app in front, or stops. |
@@ -115,8 +119,10 @@ document's name, leaving out the app's name, the file extension and Office's bra
   desktop, and each desktop's taskbar shows its own windows in it. Switching to a desktop, or moving a window to it,
   puts that desktop's buttons in order. (A suspended Store app is cloaked too, and has no button, so it's left out.)
 - **Which windows:** the ones with a taskbar button: visible, top-level and not tool windows. Store apps are
-  recognised by the app inside ApplicationFrameHost. To leave an app alone, tick it in **Leave apps alone**, which
-  lists the apps with windows open and any left alone that aren't. Its slots are kept, so unticking it puts its windows back where they were.
+  recognised by the app inside ApplicationFrameHost. To leave an app's taskbar buttons to Windows, tick it in
+  **Don't reorder**, which lists the apps with windows open and any ticked that aren't. Its buttons are then never
+  moved, dragged, scrolled over or middle-clicked by this app, and its order isn't learned. Its slots are kept, so
+  unticking it puts its windows back where they were.
 - **Recognising a window:** each slot remembers the window's app (exe path), window class, title and position. A
   window that opens can only take a free slot of its own app; among those, the same title counts most, then a similar
   title (shared words), the class and the position. An app's window whose title changed still takes that app's free
@@ -129,8 +135,9 @@ document's name, leaving out the app's name, the file extension and Office's bra
   (`SetWinEventHook`). It waits 1.5 s for things to go quiet, so an app restoring several windows is handled once,
   then moves the buttons. A closed window keeps its slot until it opens again; slots not used for 60 days are dropped.
 - **Moving buttons:** removes the windows' buttons and adds them back in order (`ITaskbarList`), so no window moves
-  or flickers. If the buttons don't move at all on your setup, choose **Move buttons by**, **Hiding and showing windows
-  (flickers)**: it hides and re-shows each window instead, which flickers, and does it once straight away to show it.
+  or flickers. If the buttons don't move at all on your setup, tick **Troubleshooting**, **App icons don't move: hide
+  and show windows instead (flickers)**: it hides and re-shows each window instead, which flickers, and does it
+  once straight away to show it.
   It also re-applies the order when Explorer restarts (`TaskbarCreated`).
 - **Taskbar grouping:** Windows keeps each app's buttons together, so an order that mixes apps (Notepad, Code,
   Notepad) can't be reached: an app's group goes where its first window is, its other windows follow inside the
@@ -216,7 +223,7 @@ copy, which Windows deletes when it next restarts.
 
 ## Troubleshooting
 
-- **Log:** **Open log** in the menu, or `%LocalAppData%\AppWindowManager\app.log` (what opened, what was recognised,
+- **Log:** **Troubleshooting**, **Open log** in the menu, or `%LocalAppData%\AppWindowManager\app.log` (what opened, what was recognised,
   each reorder, and each setting changed).
 - **Updater log:** `C:\ProgramData\AppWindowManager\updater.log` (each check, download and update, timed to the
   millisecond).

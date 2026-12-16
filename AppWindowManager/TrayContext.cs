@@ -12,7 +12,7 @@ namespace AppWindowManager;
 internal sealed class TrayContext : ApplicationContext
 {
     private const string Name = "App Window Manager";
-    private const string HowTo = "Drag buttons on the taskbar to set their order; it's kept when apps and Windows restart.";
+    private const string HowTo = "Drag app icons on the taskbar to set their order; it's kept when apps and Windows restart.";
 
     private readonly OrderManager _manager = new(Store.Default);
     private readonly NotifyIcon _tray;
@@ -38,8 +38,8 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>The shortcuts as the menu lists them: the keys as written, what they do, and the shortcuts themselves.</summary>
     private static readonly (string Keys, string Does, HotKey[] HotKeys)[] ShortcutList =
     [
-        ($"{MoveBackKey.Text} / Right", "Move the button of the window in front", [MoveBackKey, MoveOnKey]),
-        (PutBackKey.Text, "Put the buttons back in order", [PutBackKey]),
+        ($"{MoveBackKey.Text} / Right", "Move the app icon of the window in front", [MoveBackKey, MoveOnKey]),
+        (PutBackKey.Text, "Put the app icons back in order", [PutBackKey]),
         (FindKey.Text, "Find a window", [FindKey]),
         (FocusKey.Text, "Focus on the app in front, or stop", [FocusKey]),
     ];
@@ -99,14 +99,20 @@ internal sealed class TrayContext : ApplicationContext
             shortcuts.DropDownItems.Add(item);
             _shortcutItems.Add((item, does, hotKeys));
         }
-        var leaveAlone = new ToolStripMenuItem("Leave apps alone");
-        leaveAlone.DropDownItems.Add(new ToolStripMenuItem("…")); // filled in as it opens; one item shows the arrow
-        leaveAlone.DropDownOpening += (_, _) => FillLeaveAlone(leaveAlone);
-        var reAdd = new ToolStripMenuItem("Taking buttons off and putting them back");
-        reAdd.Click += (_, _) => _manager.SetReorderMethod(ReorderMethod.TaskbarList);
-        var hideShow = new ToolStripMenuItem("Hiding and showing windows (flickers)");
-        hideShow.Click += (_, _) => _manager.SetReorderMethod(ReorderMethod.HideShow);
-        var moveBy = new ToolStripMenuItem("Move buttons by", null, reAdd, hideShow);
+        var dontReorder = new ToolStripMenuItem("Don't reorder");
+        dontReorder.DropDownItems.Add(new ToolStripMenuItem("…")); // filled in as it opens; one item shows the arrow
+        dontReorder.DropDownOpening += (_, _) => FillDontReorder(dontReorder);
+
+        // For when something's wrong: the log, and the other way of moving taskbar buttons, should the usual one not.
+        var hideShow = new ToolStripMenuItem("App icons don't move: hide and show windows instead (flickers)")
+        {
+            CheckOnClick = true,
+        };
+        hideShow.Click += (_, _) =>
+            _manager.SetReorderMethod(hideShow.Checked ? ReorderMethod.HideShow : ReorderMethod.TaskbarList);
+        var troubleshooting = new ToolStripMenuItem("Troubleshooting");
+        troubleshooting.DropDownItems.Add("Open log", null, (_, _) => OpenLog());
+        troubleshooting.DropDownItems.Add(hideShow);
 
         var menu = new ContextMenuStrip();
 
@@ -121,15 +127,14 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_skipItem);
         menu.Items.Add(_updateSeparator);
 
-        menu.Items.Add("Put the buttons back in order", null, (_, _) => PutButtonsBack());
+        menu.Items.Add("Put the app icons back in order", null, (_, _) => PutButtonsBack());
         menu.Items.Add("Find a window…", null, (_, _) => FindWindow());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(drag);
         menu.Items.Add(scroll);
         menu.Items.Add(middle);
         menu.Items.Add(shortcuts);
-        menu.Items.Add(leaveAlone);
-        menu.Items.Add(moveBy);
+        menu.Items.Add(dontReorder);
         menu.Items.Add(startWithWindows);
         menu.Items.Add(new ToolStripSeparator());
 
@@ -147,7 +152,7 @@ internal sealed class TrayContext : ApplicationContext
             menu.Items.Add(new ToolStripSeparator());
         }
 
-        menu.Items.Add("Open log", null, (_, _) => OpenLog());
+        menu.Items.Add(troubleshooting);
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         // Clicking Check for updates leaves the menu open, so it shows how the check is going.
         menu.ItemClicked += (_, e) => _keepMenuOpen = e.ClickedItem == _checkItem;
@@ -164,7 +169,6 @@ internal sealed class TrayContext : ApplicationContext
             scroll.Checked = _manager.Settings.ScrollToSwitch;
             middle.Checked = _manager.Settings.MiddleClickToClose;
             shortcutsOn.Checked = _manager.Settings.KeyboardShortcuts;
-            reAdd.Checked = _manager.Settings.ReorderMethod == ReorderMethod.TaskbarList;
             hideShow.Checked = _manager.Settings.ReorderMethod == ReorderMethod.HideShow;
             Log.Start(FollowWorkInProgressAsync, "Following the updater's work");
             if (automatic is not null)
@@ -418,10 +422,10 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     /// <summary>
-    /// Lists the apps with windows open, and any left alone that aren't, each ticked when it's left alone. Clicking one
-    /// changes it.
+    /// Lists the apps with windows open, and any not reordered that aren't, each ticked when its taskbar buttons aren't
+    /// reordered. Clicking one changes it.
     /// </summary>
-    private void FillLeaveAlone(ToolStripMenuItem menu)
+    private void FillDontReorder(ToolStripMenuItem menu)
     {
         var settings = _manager.Settings;
         var apps = AppWindows.Enumerate().Select(w => w.ExePath)
