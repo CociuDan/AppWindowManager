@@ -16,6 +16,7 @@ internal static class UiAutomation
     public const int ClassNameProperty = 30012;
 
     public const int ScopeDescendants = 4;
+    public const int ScopeSubtree = 7;
 
     // AutomationElementMode_None: the elements found only carry the properties asked for.
     public const int ElementModeNone = 0;
@@ -72,7 +73,7 @@ internal interface IUIAutomation
 {
     void CompareElements();
     void CompareRuntimeIds();
-    void GetRootElement();
+    IUIAutomationElement GetRootElement();
     IUIAutomationElement ElementFromHandle(IntPtr hwnd);
     IUIAutomationElement? ElementFromPoint(NativeMethods.POINT point);
     void GetFocusedElement();
@@ -91,6 +92,54 @@ internal interface IUIAutomation
     IUIAutomationCondition CreateTrueCondition();
     void CreateFalseCondition();
     IUIAutomationCondition CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
+    void CreatePropertyConditionEx();
+    void CreateAndCondition();
+    void CreateAndConditionFromArray();
+    void CreateAndConditionFromNativeArray();
+    void CreateOrCondition();
+    void CreateOrConditionFromArray();
+    void CreateOrConditionFromNativeArray();
+    void CreateNotCondition();
+    void AddAutomationEventHandler(
+        int eventId, IUIAutomationElement element, int scope, IUIAutomationCacheRequest? cacheRequest,
+        IUIAutomationEventHandler handler);
+    void RemoveAutomationEventHandler();
+    void AddPropertyChangedEventHandlerNativeArray();
+    void AddPropertyChangedEventHandler();
+    void RemovePropertyChangedEventHandler();
+    void AddStructureChangedEventHandler(
+        IUIAutomationElement element, int scope, IUIAutomationCacheRequest? cacheRequest,
+        IUIAutomationStructureChangedEventHandler handler);
+    void RemoveStructureChangedEventHandler();
+    void AddFocusChangedEventHandler(IUIAutomationCacheRequest? cacheRequest, IUIAutomationFocusChangedEventHandler handler);
+    void RemoveFocusChangedEventHandler();
+    void RemoveAllEventHandlers();
+}
+
+[ComImport]
+[Guid("146c3c17-f12e-4e22-8c27-f894b9b79c69")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IUIAutomationEventHandler
+{
+    void HandleAutomationEvent(IUIAutomationElement sender, int eventId);
+}
+
+[ComImport]
+[Guid("e81d1b4e-11c5-42f8-9754-e7036c79f054")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IUIAutomationStructureChangedEventHandler
+{
+    void HandleStructureChangedEvent(
+        IUIAutomationElement sender, int changeType,
+        [MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] int[]? runtimeId);
+}
+
+[ComImport]
+[Guid("c270f6b5-5c69-4290-9745-7a7f97169468")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IUIAutomationFocusChangedEventHandler
+{
+    void HandleFocusChangedEvent(IUIAutomationElement sender);
 }
 
 [ComImport]

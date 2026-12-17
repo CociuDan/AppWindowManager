@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
@@ -28,12 +28,17 @@ internal sealed partial class PreviewProbe : IDisposable
     private const int MaxTreesOnEntry = 5; // the first visits whose whole tree is written
     private const int MaxTreesFound = 3; // the first times thumbnails are found, with the whole tree
     private const long MaxBytes = 3_000_000;
+    private const int ListenFromVisit = 3; // from this visit on, UI Automation event listeners are registered
+    private const int ToolTipOpenedEvent = 20000;
+    private const int WindowOpenedEvent = 20016;
 
     private static readonly TimeSpan RunFor = TimeSpan.FromMinutes(30);
 
     private readonly Func<string> _state;
     private readonly CancellationTokenSource _stop = new();
     private long _written;
+    private IUIAutomation? _listening; // holds the event listeners, once registered
+    private int _events; // how many UI Automation events the listeners heard
 
     /// <param name="state">What the app's mouse options are now, written with each read.</param>
     public PreviewProbe(Func<string> state)
@@ -54,7 +59,14 @@ internal sealed partial class PreviewProbe : IDisposable
             File.WriteAllText(FilePath, "");
             Log.Info($"The preview probe watches the pointer for {RunFor.TotalMinutes:0} minutes and writes to {FilePath}.");
             Write(Header());
-            Watch();
+            try
+            {
+                Watch();
+            }
+            finally
+            {
+                _listening?.RemoveAllEventHandlers();
+            }
             Write($"{DateTime.Now:HH:mm:ss.fff} Stopped.");
         }
         catch (Exception ex)
@@ -71,6 +83,7 @@ internal sealed partial class PreviewProbe : IDisposable
         var visits = 0;
         var treesFound = 0;
         var treeThisVisit = false;
+        var extrasThisVisit = false;
         var lastKey = "";
         var repeats = 0;
 
@@ -94,6 +107,9 @@ internal sealed partial class PreviewProbe : IDisposable
                     visits++;
                     enteredAt = now;
                     treeThisVisit = false;
+                    extrasThisVisit = false;
+                    if (visits == ListenFromVisit)
+                        Listen(root);
                     Write($"{Environment.NewLine}{DateTime.Now:HH:mm:ss.fff} Visit {visits}: the pointer at {point.X},{point.Y} " +
                           $"went onto the preview, {DescribeWindow(root)}; {_state()}.{Environment.NewLine}" +
                           $"The preview's windows:{Environment.NewLine}{WindowTree(root)}");
@@ -103,7 +119,7 @@ internal sealed partial class PreviewProbe : IDisposable
             if (onPreview)
             {
                 var (text, found) = Sample(root, point);
-                var key = $"{_state()}|{TimingPattern().Replace(text, "")}";
+                var key = $"{_state()}|{_listening is null}|{TimingPattern().Replace(text, "")}";
                 if (key == lastKey)
                 {
                     repeats++;
@@ -115,7 +131,15 @@ internal sealed partial class PreviewProbe : IDisposable
                     repeats = 0;
                     lastKey = key;
                     Write($"{DateTime.Now:HH:mm:ss.fff} {now - enteredAt} ms on the preview, pointer at {point.X},{point.Y}; " +
-                          $"{_state()}; thumbnails found: {(found ? "yes" : "no")}{Environment.NewLine}{text}");
+                          $"{_state()}; {Listening()}; thumbnails found: {(found ? "yes" : "no")}{Environment.NewLine}{text}");
+                }
+
+                if (!extrasThisVisit)
+                {
+                    extrasThisVisit = true;
+                    Write(ExplorerXamlWindows(root));
+                    var search = RunOn(ApartmentState.MTA, false, SearchDesktop);
+                    Write($"  {"Search of the whole desktop",-40}{search.Text}");
                 }
 
                 var treeOnEntry = !treeThisVisit && visits <= MaxTreesOnEntry;
@@ -150,6 +174,72 @@ internal sealed partial class PreviewProbe : IDisposable
                $"Preview windows:{Environment.NewLine}{WindowsOfClass(HostClass)}{Environment.NewLine}" +
                "Each read: how it was made, then what it found and how long it took. Reads that find the same as the " +
                "last one are counted, not written again.";
+    }
+
+    /// <summary>
+    /// Registers UI Automation event listeners, as tools like Narrator and Inspect do: XAML may only build the
+    /// elements it shows to UI Automation once a client is listening.
+    /// </summary>
+    private void Listen(IntPtr host)
+    {
+        try
+        {
+            var automation = UiAutomation.Create();
+            var listener = new Listener(() => Interlocked.Increment(ref _events));
+            automation.AddFocusChangedEventHandler(null, listener);
+            automation.AddStructureChangedEventHandler(automation.ElementFromHandle(host), UiAutomation.ScopeSubtree, null, listener);
+            automation.AddAutomationEventHandler(WindowOpenedEvent, automation.GetRootElement(), UiAutomation.ScopeSubtree, null, listener);
+            automation.AddAutomationEventHandler(ToolTipOpenedEvent, automation.GetRootElement(), UiAutomation.ScopeSubtree, null, listener);
+            _listening = automation;
+            Write($"{DateTime.Now:HH:mm:ss.fff} From now on, UI Automation event listeners are registered: focus changes, " +
+                  "changes under the preview's window, and windows and tooltips opening anywhere.");
+        }
+        catch (Exception ex)
+        {
+            Write($"{DateTime.Now:HH:mm:ss.fff} The UI Automation event listeners couldn't be registered: {ex.GetType().Name}: {ex.Message.Trim()}");
+        }
+    }
+
+    private string Listening() =>
+        _listening is null ? "no event listeners" : $"event listeners on, {Volatile.Read(ref _events)} events heard";
+
+    /// <summary>Each of Explorer's windows that hosts XAML content, read: the thumbnails may be in another one.</summary>
+    private static string ExplorerXamlWindows(IntPtr preview)
+    {
+        NativeMethods.GetWindowThreadProcessId(preview, out var explorer);
+        var windows = new List<IntPtr>();
+        NativeMethods.EnumWindows((hwnd, _) =>
+        {
+            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == explorer && (NativeMethods.ClassNameOf(hwnd).Contains("Xaml", StringComparison.OrdinalIgnoreCase)
+                || ChildWindows(hwnd).Any(c => NativeMethods.ClassNameOf(c) == "Windows.UI.Composition.DesktopWindowContentBridge")))
+                windows.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        if (!windows.Contains(preview))
+            windows.Add(preview);
+
+        var lines = new List<string> { $"  Explorer's windows with XAML content ({windows.Count}):" };
+        foreach (var hwnd in windows)
+        {
+            var read = RunOn(ApartmentState.MTA, false, a => WalkFrom(a, hwnd, true, false));
+            lines.Add($"    {DescribeWindow(hwnd)}: {read.Text}");
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Every thumbnail anywhere on the desktop, by a search from its root, the way Inspect finds elements.</summary>
+    private static Result SearchDesktop(IUIAutomation automation)
+    {
+        var condition = automation.CreatePropertyCondition(UiAutomation.ClassNameProperty, ThumbnailClass);
+        var found = automation.GetRootElement().FindAll(UiAutomation.ScopeDescendants, condition);
+        var lines = new List<string>();
+        for (var i = 0; i < found.GetLength(); i++)
+            lines.Add($"    {Describe(found.GetElement(i), 0)}");
+        var text = $"thumbnails: {found.GetLength()}";
+        if (lines.Count > 0)
+            text += Environment.NewLine + string.Join(Environment.NewLine, lines);
+        return new Result(text, found.GetLength());
     }
 
     /// <summary>Every way of reading the preview, once each.</summary>
@@ -459,6 +549,17 @@ internal sealed partial class PreviewProbe : IDisposable
     public void Dispose() => _stop.Cancel();
 
     private sealed record Result(string Text, int Thumbnails);
+
+    /// <summary>Hears UI Automation events and only counts them: what matters is that a client is listening.</summary>
+    private sealed class Listener(Action heard)
+        : IUIAutomationEventHandler, IUIAutomationStructureChangedEventHandler, IUIAutomationFocusChangedEventHandler
+    {
+        public void HandleAutomationEvent(IUIAutomationElement sender, int eventId) => heard();
+
+        public void HandleStructureChangedEvent(IUIAutomationElement sender, int changeType, int[]? runtimeId) => heard();
+
+        public void HandleFocusChangedEvent(IUIAutomationElement sender) => heard();
+    }
 
     private sealed class Walk(string match, List<string>? lines)
     {
