@@ -7,9 +7,10 @@ internal static class Matching
     /// Pairs windows with entries, each used once. A window can only be an entry of the same app (exe). Among those,
     /// the same title counts most, then a similar title, the same window class and a similar place on the screen, so an
     /// app with several windows gets each back in its own slot. An app's window whose title changed still takes that
-    /// app's free slot.
+    /// app's free slot, unless <paramref name="allow"/> says it may not.
     /// </summary>
-    public static Dictionary<IntPtr, string> MatchWindowsToEntries(IEnumerable<AppWindow> windows, IEnumerable<Entry> entries)
+    public static Dictionary<IntPtr, string> MatchWindowsToEntries(
+        IEnumerable<AppWindow> windows, IEnumerable<Entry> entries, Func<AppWindow, Entry, bool>? allow = null)
     {
         var candidates = entries.ToList();
         var pairs = new List<(IntPtr Window, string Entry, double Score)>();
@@ -17,6 +18,8 @@ internal static class Matching
         {
             foreach (var entry in candidates)
             {
+                if (allow is not null && !allow(window, entry))
+                    continue;
                 var score = Score(window, entry);
                 if (score > 0)
                     pairs.Add((window.Handle, entry.Id, score));

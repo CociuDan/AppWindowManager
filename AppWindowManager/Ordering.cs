@@ -70,14 +70,22 @@ internal static class Ordering
     /// match can pair them up wrongly; once the titles load, this pairs each with the slot it really had.
     /// Settling windows give up their slots, then take the best free ones of their own app. One that matches none
     /// keeps its <paramref name="provisional"/> slot (made new for it while settling), or gets one, last.
-    /// Provisional slots no window holds any more are dropped. Returns whether any window's slot changed.
+    /// Provisional slots no window holds any more are dropped. Returns whether any button needs moving: a window
+    /// changed slots, other than a new one getting or keeping a slot of its own, last, which is where Windows already
+    /// puts a new window's button.
+    /// A window opened while its app already had windows open, as when a new browser window is opened, is a new one:
+    /// it only takes a free slot whose title its own clearly matches (<see cref="Matching.StrongTitle"/>), such as a
+    /// closed window brought back, and otherwise goes last. Any free slot of its app is only for a window of an app
+    /// that's starting, whose windows all just opened.
     /// </summary>
     /// <param name="settling">The windows that have just opened, with their current titles.</param>
     /// <param name="provisional">Ids of slots made for settling windows; kept up to date here.</param>
+    /// <param name="running">The exes of the apps that already had windows open before these opened.</param>
     public static bool Rematch(IReadOnlyList<AppWindow> settling, List<Entry> entries, Dictionary<IntPtr, string> map,
-        HashSet<string> provisional, DateTime now)
+        HashSet<string> provisional, DateTime now, IReadOnlySet<string>? running = null)
     {
         var before = settling.ToDictionary(w => w.Handle, w => map.GetValueOrDefault(w.Handle));
+        var wasNew = settling.Where(w => before[w.Handle] is not { } id || provisional.Contains(id)).Select(w => w.Handle).ToHashSet();
         foreach (var window in settling)
             map.Remove(window.Handle);
 
@@ -85,7 +93,9 @@ internal static class Ordering
         // over the remembered slot the window is looking for.
         var taken = map.Values.ToHashSet();
         var free = entries.Where(e => !taken.Contains(e.Id) && !provisional.Contains(e.Id));
-        foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free))
+        bool Allow(AppWindow window, Entry entry) =>
+            running is null || !running.Contains(window.ExePath) || Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
+        foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free, Allow))
             map[handle] = id;
 
         foreach (var window in settling)
@@ -100,7 +110,7 @@ internal static class Ordering
         entries.RemoveAll(e => provisional.Contains(e.Id) && !held.Contains(e.Id));
         provisional.RemoveWhere(id => !held.Contains(id));
 
-        return settling.Any(w => before[w.Handle] != map[w.Handle]);
+        return settling.Any(w => before[w.Handle] != map[w.Handle] && !(wasNew.Contains(w.Handle) && provisional.Contains(map[w.Handle])));
     }
 
     /// <summary>

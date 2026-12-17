@@ -155,6 +155,48 @@ public class RematchTests
     }
 
     [Fact]
+    public void ANewWindowOfARunningAppGoesLast()
+    {
+        // Brave has a window open; another one closed earlier left its slot free. A new window, still on its new tab
+        // page, isn't that one.
+        const string brave = @"C:\Apps\brave.exe";
+        var entries = new List<Entry>
+        {
+            TestWindows.Entry("open", brave, "Mail - Brave"),
+            TestWindows.Entry("closed", brave, "News - Brave"),
+            TestWindows.Entry("other", Code, "Alpha - Visual Studio Code"),
+        };
+        var map = new Dictionary<IntPtr, string> { [new IntPtr(9)] = "open" };
+        var provisional = new HashSet<string>();
+        var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { brave };
+        var window = TestWindows.Window(1, brave, "New Tab - Brave");
+
+        // Windows already put its button last, so nothing needs moving.
+        Assert.False(Ordering.Rematch([window], entries, map, provisional, Now, running));
+
+        Assert.Equal(map[window.Handle], entries[^1].Id);
+        Assert.Contains(map[window.Handle], provisional);
+
+        // Its page loads and it's the closed window's, brought back: it takes that slot.
+        Assert.True(Ordering.Rematch([window with { Title = "News - Brave" }], entries, map, provisional, Now, running));
+
+        Assert.Equal("closed", map[window.Handle]);
+    }
+
+    [Fact]
+    public void AnAppStartingTakesItsSlotsWhateverTheTitles()
+    {
+        const string brave = @"C:\Apps\brave.exe";
+        var entries = new List<Entry> { TestWindows.Entry("closed", brave, "News - Brave") };
+        var map = new Dictionary<IntPtr, string>();
+        var provisional = new HashSet<string>();
+        var window = TestWindows.Window(1, brave, "New Tab - Brave");
+
+        Ordering.Rematch([window], entries, map, provisional, Now, new HashSet<string>());
+
+        Assert.Equal("closed", map[window.Handle]);
+    }
+    [Fact]
     public void ASingleWindowAppTakesItsSlotWhateverItsTitle()
     {
         const string notepad = TestWindows.Notepad;

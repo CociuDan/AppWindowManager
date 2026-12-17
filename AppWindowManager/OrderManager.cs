@@ -274,7 +274,11 @@ internal sealed class OrderManager : IDisposable
         if (settling.Count > 0)
         {
             var before = settling.ToDictionary(w => w.Handle, w => _map.GetValueOrDefault(w.Handle));
-            moved = Ordering.Rematch(settling, _state.Entries, _map, _provisional, now);
+            // Apps with a window open that isn't settling were running already: their new windows are new ones.
+            var running = windows.Where(w => !_openedAt.ContainsKey(w.Handle))
+                .Select(w => w.ExePath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            moved = Ordering.Rematch(settling, _state.Entries, _map, _provisional, now, running);
             foreach (var window in settling)
             {
                 var id = _map[window.Handle];
@@ -469,7 +473,8 @@ internal sealed class OrderManager : IDisposable
                 if (TaskbarDiagnostics.IsWindows11)
                 {
                     var apps = Windows11Taskbar.GetButtons();
-                    return (TaskbarLayout.BuildByApp(inOrder, apps, GroupOf, AppNames.Of), Windows11Taskbar.LastRead, apps.Count);
+                    var byApp = TaskbarLayout.BuildByApp(inOrder, apps, GroupOf, AppNames.Of, w => NativeMethods.PackagedAppIdOf(w.Handle));
+                    return (byApp, Windows11Taskbar.LastRead, apps.Count);
                 }
                 var hook = Hook?.Invoke();
                 var found = Taskbar.GetButtons();
@@ -498,7 +503,7 @@ internal sealed class OrderManager : IDisposable
     /// </summary>
     private void LogLayout(TaskbarLayout layout, string read, int buttons, int windows)
     {
-        var problem = layout.Problem is { } p ? $"; {p} ({layout.Detail})" : "";
+        var problem = layout.Problem is { } p ? $"; {p} ({layout.Detail})" : layout.Detail is { } d ? $"; {d}" : "";
         var matched = TaskbarDiagnostics.IsWindows11
             ? $"{layout.Groups.Count} of them matched to apps with {layout.Groups.Sum(g => g.Windows.Count)} of the"
             : $"{layout.Buttons.Count(b => b.IsWindow)} of them matched to the";

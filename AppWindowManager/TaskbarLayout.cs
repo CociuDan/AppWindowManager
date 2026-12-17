@@ -166,16 +166,21 @@ internal sealed class TaskbarLayout
     /// <summary>
     /// The layout of Windows 11's taskbar, where each button is an app's, with all its windows: every button is a
     /// group, even of one window, and none is a single window's, so none can be dragged or middle-clicked by this app.
-    /// A button's app is the one whose ID it has, or the one whose exe its ID names, or else the one whose name it has.
-    /// The windows' order is app by app in the buttons' order, each app's windows in their saved order.
+    /// A button's app is the one whose ID it has (its own, or its Store package's), or the one whose exe its ID names,
+    /// or else the one whose name it has (the app's name for itself, its exe's or the end of its windows' titles), or
+    /// failing those the only one whose name has the button's in it, or the other way round.
+    /// The windows' order is app by app in the buttons' order, each app's windows in their saved order. The windows of
+    /// an app none of the buttons was matched to keep their places among the others: each stays after the window it
+    /// follows in the saved order.
     /// </summary>
     /// <param name="windows">The recognised windows, in their saved order.</param>
     /// <param name="buttons">The app buttons in taskbar order, from <see cref="Windows11Taskbar.GetButtons"/>.</param>
     /// <param name="groupOf">What the taskbar groups a window's button by: its AppUserModelID, or its exe.</param>
     /// <param name="appName">The app's name for its exe, as <see cref="AppNames.Of"/> gives it.</param>
+    /// <param name="packagedAppId">The app ID of the Store app the window is, or null when it's none.</param>
     public static TaskbarLayout BuildByApp(
         IReadOnlyList<AppWindow> windows, IReadOnlyList<TaskbarButton> buttons, Func<AppWindow, string> groupOf,
-        Func<string, string> appName)
+        Func<string, string> appName, Func<AppWindow, string?>? packagedAppId = null)
     {
         var apps = windows.GroupBy(groupOf, StringComparer.OrdinalIgnoreCase).Select(g => g.ToList()).ToList();
         var appOf = new int?[buttons.Count];
@@ -187,30 +192,17 @@ internal sealed class TaskbarLayout
             if (buttons[i].AppId is not { } id || Windows11Taskbar.RunningWindows(buttons[i].Name) == 0)
                 continue;
             var exe = Windows11Taskbar.ExePathOf(id);
-            var app = Enumerable.Range(0, apps.Count).FirstOrDefault(a => !taken.Contains(a) && IsApp(apps[a], id, exe, groupOf), -1);
+            var app = Enumerable.Range(0, apps.Count)
+                .FirstOrDefault(a => !taken.Contains(a) && IsApp(apps[a], id, exe, groupOf, packagedAppId), -1);
             if (app < 0)
                 continue;
             appOf[i] = app;
             taken.Add(app);
         }
 
-        // The rest by name: the app's name for itself, or the end of its windows' titles.
-        for (var i = 0; i < buttons.Count; i++)
-        {
-            var running = Windows11Taskbar.RunningWindows(buttons[i].Name);
-            if (appOf[i] is not null || running == 0)
-                continue;
-            var name = Windows11Taskbar.AppName(buttons[i].Name);
-            var candidates = Enumerable.Range(0, apps.Count)
-                .Where(a => !taken.Contains(a) && IsNamed(apps[a], name, appName))
-                .ToList();
-            if (candidates.Count > 1)
-                candidates = candidates.Where(a => apps[a].Count == running).ToList();
-            if (candidates.Count != 1)
-                continue;
-            appOf[i] = candidates[0];
-            taken.Add(candidates[0]);
-        }
+        // The rest by name: first the same name, then a name with the button's in it, or in the button's.
+        MatchByName(buttons, apps, appOf, taken, (app, name) => IsNamed(app, name, appName));
+        MatchByName(buttons, apps, appOf, taken, (app, name) => IsNamedWithin(app, name, appName));
 
         var groups = new List<ButtonGroup>();
         var order = new List<IntPtr>();
@@ -223,11 +215,22 @@ internal sealed class TaskbarLayout
             order.AddRange(handles);
         }
 
+        // The windows of apps not found stay after the window they follow in the saved order, or first.
+        var placed = order.ToHashSet();
+        for (var w = 0; w < windows.Count; w++)
+        {
+            if (placed.Contains(windows[w].Handle))
+                continue;
+            order.Insert(w == 0 ? 0 : order.IndexOf(windows[w - 1].Handle) + 1, windows[w].Handle);
+            placed.Add(windows[w].Handle);
+        }
+
         var missing = apps.Where((_, a) => !taken.Contains(a)).ToList();
-        var problem = missing.Count == 0 ? null : "some windows' apps weren't found on the taskbar";
+        var problem = groups.Count == 0 && windows.Count > 0 ? "no app's button was found on the taskbar" : null;
         var detail = missing.Count == 0
             ? null
-            : $"not found: {string.Join(", ", missing.Select(a => Path.GetFileName(a[0].ExePath)))}; " +
+            : $"apps not found on the taskbar, which keep their places among the others: " +
+              $"{string.Join(", ", missing.Select(a => Path.GetFileName(a[0].ExePath)))}; " +
               $"buttons: {string.Join(" | ", buttons.Select(b => b.Name))}";
         var paired = buttons.Select(b => new LayoutButton(b, IntPtr.Zero)).ToList();
         return new TaskbarLayout(paired, groups, windows.Select(w => w.Handle).ToList(), problem, detail, order);
@@ -362,15 +365,65 @@ internal sealed class TaskbarLayout
         return dash >= 0 ? title[(dash + 3)..].Trim() : null;
     }
 
-    /// <summary>Whether the windows are the app the ID is: they're grouped by it, or they're of the exe it names.</summary>
-    private static bool IsApp(List<AppWindow> app, string id, string? exe, Func<AppWindow, string> groupOf) =>
+    /// <summary>
+    /// Whether the windows are the app the ID is: they're grouped by it, their Store package's app has it, or they're
+    /// of the exe it names.
+    /// </summary>
+    private static bool IsApp(
+        List<AppWindow> app, string id, string? exe, Func<AppWindow, string> groupOf, Func<AppWindow, string?>? packagedAppId) =>
         string.Equals(groupOf(app[0]), id, StringComparison.OrdinalIgnoreCase)
+        || packagedAppId?.Invoke(app[0]) is { } packaged && string.Equals(packaged, id, StringComparison.OrdinalIgnoreCase)
         || exe is not null && string.Equals(app[0].ExePath, exe, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether the windows' app goes by the name: its own name for itself, or the end of its windows' titles.</summary>
+    /// <summary>
+    /// Gives each running app's button not matched yet the one app not taken that <paramref name="named"/> says goes by
+    /// its name; of several, the one with as many windows as the button says, if that's one.
+    /// </summary>
+    private static void MatchByName(
+        IReadOnlyList<TaskbarButton> buttons, List<List<AppWindow>> apps, int?[] appOf, HashSet<int> taken,
+        Func<List<AppWindow>, string, bool> named)
+    {
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            var running = Windows11Taskbar.RunningWindows(buttons[i].Name);
+            if (appOf[i] is not null || running == 0)
+                continue;
+            var name = Windows11Taskbar.AppName(buttons[i].Name);
+            var candidates = Enumerable.Range(0, apps.Count).Where(a => !taken.Contains(a) && named(apps[a], name)).ToList();
+            if (candidates.Count > 1)
+                candidates = candidates.Where(a => apps[a].Count == running).ToList();
+            if (candidates.Count != 1)
+                continue;
+            appOf[i] = candidates[0];
+            taken.Add(candidates[0]);
+        }
+    }
+
+    /// <summary>
+    /// Whether the windows' app goes by the name: its own name for itself, its exe's name ("Telegram"), or the end of
+    /// its windows' titles.
+    /// </summary>
     private static bool IsNamed(List<AppWindow> app, string name, Func<string, string> appName) =>
         string.Equals(appName(app[0].ExePath), name, StringComparison.CurrentCultureIgnoreCase)
+        || string.Equals(Path.GetFileNameWithoutExtension(app[0].ExePath), name, StringComparison.CurrentCultureIgnoreCase)
         || app.All(w => w.Title == name || w.Title.EndsWith(" - " + name, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Whether the app's name for itself has the name's words in it, or is in the name ("Microsoft Visual Studio 2022"
+    /// and "Visual Studio"), or the end of every one of its windows' titles has the name in it.
+    /// </summary>
+    private static bool IsNamedWithin(List<AppWindow> app, string name, Func<string, string> appName)
+    {
+        var own = appName(app[0].ExePath);
+        return HasWords(own, name) || HasWords(name, own)
+            || app.All(w => w.Title.LastIndexOf(" - ", StringComparison.Ordinal) is var dash && dash >= 0
+                && HasWords(w.Title[(dash + 3)..], name));
+    }
+
+    /// <summary>Whether <paramref name="text"/> has <paramref name="words"/> in it as whole words, whatever their case.</summary>
+    private static bool HasWords(string text, string words) =>
+        words.Trim().Length > 0
+        && $" {text.Trim()} ".Contains($" {words.Trim()} ", StringComparison.CurrentCultureIgnoreCase);
 
     private static double Distance(TaskbarButton button, Rectangle bounds)
     {

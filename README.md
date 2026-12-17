@@ -20,6 +20,10 @@ takes the slot whose title matches. While those windows load, their titles say "
 a few seconds, so for 30 seconds after a window opens it's matched again each time its title changes, and its button
 moves to the right place once the real title shows.
 
+A window you open while its app already has windows open, such as a new browser window, is a new one: it goes last,
+not into the place of one of the app's closed windows. Only if its title turns out to be a closed window's, as when you
+bring a closed window back, does it take that window's place.
+
 Apps like Word open a window first and the document later: Word's start screen is a window titled just "Word",
 which takes one of Word's places until you open a document in it. A window like that, whose title doesn't show which
 of its app's places is really its own, moves to the right one when its title changes, however long that takes: when
@@ -173,9 +177,11 @@ accessibility interface, lists them, by the app's ID. So there:
   there's no window's own button to drag or middle-click. The DLL that moves thumbnails stays out of Explorer.
 - The keyboard shortcuts, the quick switcher and focus mode work as on Windows 10.
 
-A button is matched to its app by the app's ID, or by the exe a Windows-made ID names (such as
-`{1AC14E77-…}\cmd.exe`, a file in the System folder), or else by the app's name on it. An app none of these finds
-leaves the order unknown, and the log says which ("some windows' apps weren't found on the taskbar").
+A button is matched to its app by the app's ID (its own, or its Store package's, as for the new Outlook), or by the
+exe a Windows-made ID names (such as `{1AC14E77-…}\cmd.exe`, a file in the System folder), or else by the app's name
+on it: the app's name for itself, its exe's name or the end of its windows' titles, and failing those a name with the
+button's in it ("Microsoft Visual Studio 2022" for "Visual Studio"). The windows of an app none of these finds keep
+their places among the others, and the log names the app.
 
 ## Install
 

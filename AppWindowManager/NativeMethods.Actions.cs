@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace AppWindowManager;
 
@@ -32,6 +33,28 @@ internal static partial class NativeMethods
     /// <summary>The window the foreground window belongs to: the one with the taskbar button, not a dialog of it.</summary>
     public static IntPtr ForegroundAppWindow() => GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
 
+    /// <summary>
+    /// The app ID of the Store app (packaged app) the window's process is, such as
+    /// "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows", or null for any other app.
+    /// </summary>
+    public static string? PackagedAppIdOf(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var processId);
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+        if (process == IntPtr.Zero)
+            return null;
+        try
+        {
+            var length = 256u;
+            var id = new StringBuilder((int)length);
+            return GetApplicationUserModelId(process, ref length, id) == 0 ? id.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
     [DllImport("user32.dll", EntryPoint = "PostMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
@@ -61,4 +84,7 @@ internal static partial class NativeMethods
 
     [DllImport("shell32.dll")]
     public static extern int SHGetKnownFolderPath(ref Guid folder, uint flags, IntPtr token, out IntPtr path);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetApplicationUserModelId(IntPtr process, ref uint length, StringBuilder id);
 }

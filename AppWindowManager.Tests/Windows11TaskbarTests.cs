@@ -71,14 +71,49 @@ public class Windows11TaskbarTests
     }
 
     [Fact]
-    public void AnAppNotOnTheTaskbarLeavesTheOrderUnknown()
+    public void AnAppNotOnTheTaskbarKeepsItsPlaceAmongTheOthers()
     {
         var other = Window(5, @"C:\Apps\Other.exe", "Other");
 
         var layout = TaskbarLayout.BuildByApp([Code1, Code2, Prompt, Chat, other], Buttons, GroupOf, AppName);
 
-        Assert.NotNull(layout.Problem);
-        Assert.Null(layout.WindowOrder);
+        // Saved after Telegram's window, it stays after it.
+        Assert.Null(layout.Problem);
+        Assert.Equal([4, 5, 3, 1, 2], layout.WindowOrder!.Select(h => (int)h));
         Assert.Contains("Other.exe", layout.Detail);
+    }
+
+    [Fact]
+    public void AStoreAppIsFoundByItsPackagesAppId()
+    {
+        const string outlook = @"C:\Program Files\WindowsApps\Microsoft.OutlookForWindows\olk.exe";
+        const string outlookId = "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows";
+        var mail = Window(6, outlook, "Inbox - Mail");
+        TaskbarButton[] buttons = [Button("Outlook (new) - 1 running window pinned", 0, outlookId)];
+
+        var layout = TaskbarLayout.BuildByApp([mail], buttons, w => w.ExePath, _ => "Microsoft Outlook",
+            w => w.ExePath == outlook ? outlookId : null);
+
+        Assert.Equal([6], layout.Groups.Single().Windows.Select(h => (int)h));
+    }
+
+    [Fact]
+    public void AnAppIsFoundByItsExesNameOrANameWithTheButtonsInIt()
+    {
+        const string telegram = @"C:\Apps\Telegram Desktop\Telegram.exe";
+        const string studio = @"C:\Program Files\Microsoft Visual Studio\devenv.exe";
+        var chat = Window(7, telegram, "Saved Messages – (3473800)");
+        var solution = Window(8, studio, "Shop - Microsoft Visual Studio");
+        TaskbarButton[] buttons =
+        [
+            Button("Visual Studio - 1 running window pinned", 0, "VisualStudio.36ac1421"),
+            Button("Telegram - 1 running window", 44, "Telegram.TelegramDesktop"),
+        ];
+        string Name(string exe) => exe == telegram ? "Telegram Desktop" : "Microsoft Visual Studio 2022";
+
+        var layout = TaskbarLayout.BuildByApp([chat, solution], buttons, w => w.ExePath, Name);
+
+        Assert.Null(layout.Detail);
+        Assert.Equal([8, 7], layout.WindowOrder!.Select(h => (int)h));
     }
 }
