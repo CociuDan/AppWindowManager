@@ -303,15 +303,15 @@ internal sealed class TaskbarDrag : IDisposable
     /// <summary>Follows a press on a window's button. Returns whether to hold the mouse message back from Windows.</summary>
     private const int MaxPressesNoted = 20;
     private const int MaxPreviewNotes = 15;
-    private const long PreviewReadEveryMs = 250; // while the pointer moves over Windows 11's preview
+    private const int PreviewReadEveryMs = 200; // while the pointer is over Windows 11's preview
+    private const long PreviewReadForMs = 30_000; // the longest Windows 11's preview is read for in one go
 
     private int _pressesNoted;
     private int _previewNotes;
     private string? _lastPreviewNote;
     private IntPtr _overPreview; // Windows 11's preview window the pointer is over, or zero
     private int _previewVisit; // counts the times the pointer went onto Windows 11's preview, so a read from an earlier one is dropped
-    private int _previewReading; // 1 while Windows 11's preview is being read
-    private long _previewReadAt; // when the last read of Windows 11's preview began, in Environment.TickCount64
+
     private volatile ThumbnailStrip? _preview; // Windows 11's preview's thumbnails, as last read
     private readonly object _noteLock = new();
 
@@ -348,35 +348,27 @@ internal sealed class TaskbarDrag : IDisposable
         if (!TaskbarDiagnostics.IsWindows11 || !_options().Drag)
             return;
         var host = Windows11Taskbar.PreviewHostAt(point);
-        if (host != _overPreview)
-        {
-            _overPreview = host;
-            Interlocked.Increment(ref _previewVisit);
-            _preview = null;
-            _previewReadAt = 0;
-        }
+        if (host == _overPreview)
+            return;
+        _overPreview = host;
+        var visit = Interlocked.Increment(ref _previewVisit);
+        _preview = null;
         if (host == IntPtr.Zero)
             return;
 
-        // Read again every so often while the pointer moves over it: the preview fills in, slides up, and changes as
-        // the pointer goes from one app's button to another's, all in the same window.
-        var now = Environment.TickCount64;
-        if (now - _previewReadAt < PreviewReadEveryMs || Interlocked.CompareExchange(ref _previewReading, 1, 0) != 0)
-            return;
-        _previewReadAt = now;
-        var visit = Volatile.Read(ref _previewVisit);
+        // Read it over and over while the pointer is on it, moving or not: it opens before it has thumbnails, slides
+        // up, and changes as the pointer goes from one app's button to another's, all in the same window. The pointer
+        // usually stops on a thumbnail before it's filled in, and a press must find it read by then.
         var layout = _layout();
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            try
+            var until = Environment.TickCount64 + PreviewReadForMs;
+            while (visit == Volatile.Read(ref _previewVisit) && Environment.TickCount64 < until)
             {
                 var strip = ReadPreview(host, layout);
                 if (visit == Volatile.Read(ref _previewVisit))
                     _preview = strip;
-            }
-            finally
-            {
-                Volatile.Write(ref _previewReading, 0);
+                Thread.Sleep(PreviewReadEveryMs);
             }
         });
     }
@@ -386,10 +378,10 @@ internal sealed class TaskbarDrag : IDisposable
     {
         try
         {
-            var thumbnails = Windows11Taskbar.GetPreviewThumbnails(host);
+            var thumbnails = Windows11Taskbar.GetPreviewThumbnails(host, out var visited);
             if (thumbnails.Count == 0)
             {
-                NotePreview("The preview shows no thumbnails yet.");
+                NotePreview($"The preview shows no thumbnails yet ({visited} elements in it).");
                 return null;
             }
             var windows = layout.Groups
