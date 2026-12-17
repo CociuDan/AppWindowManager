@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace AppWindowManager;
 
@@ -365,7 +365,7 @@ internal sealed class TaskbarDrag : IDisposable
             var until = Environment.TickCount64 + PreviewReadForMs;
             while (visit == Volatile.Read(ref _previewVisit) && Environment.TickCount64 < until)
             {
-                var strip = ReadPreview(host, layout);
+                var strip = ReadPreview(host, Cursor.Position, layout);
                 if (visit == Volatile.Read(ref _previewVisit))
                     _preview = strip;
                 Thread.Sleep(PreviewReadEveryMs);
@@ -374,14 +374,14 @@ internal sealed class TaskbarDrag : IDisposable
     }
 
     /// <summary>Windows 11's preview's thumbnails, matched to their windows, or null when they can't all be.</summary>
-    private ThumbnailStrip? ReadPreview(IntPtr host, TaskbarLayout layout)
+    private ThumbnailStrip? ReadPreview(IntPtr host, Point pointer, TaskbarLayout layout)
     {
         try
         {
-            var thumbnails = Windows11Taskbar.GetPreviewThumbnails(host, out var visited);
+            var thumbnails = Windows11Taskbar.GetPreviewThumbnails(host, pointer, out var found);
             if (thumbnails.Count == 0)
             {
-                NotePreview($"The preview shows no thumbnails yet ({visited} elements in it).");
+                NotePreview($"The preview shows no thumbnails yet ({found}).");
                 return null;
             }
             var windows = layout.Groups
@@ -392,6 +392,7 @@ internal sealed class TaskbarDrag : IDisposable
             var strip = Windows11Taskbar.PreviewStrip(thumbnails, windows, layout.Groups);
             var at = thumbnails.Select(t => t.Bounds).Aggregate(Rectangle.Union);
             var where = $"at {at.X},{at.Y} size {at.Width}x{at.Height}";
+            where += $", found {found}";
             if (strip is not null)
                 NotePreview($"The preview shows {thumbnails.Count} thumbnails {where}, each matched to its window, so they can be dragged.");
             else if (thumbnails.Count == 1)

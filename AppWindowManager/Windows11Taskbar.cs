@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace AppWindowManager;
@@ -16,6 +16,7 @@ internal static partial class Windows11Taskbar
     private const string ThumbnailClass = "NamedContainerAutomationPeer";
     private const int MaxPreviewDepth = 6; // the thumbnails are four levels under the preview's window
     private const int MaxPreviewElements = 300;
+    private const int MaxPointerLevels = 8; // how far up from the element under the pointer a thumbnail is looked for
 
     private static volatile string _lastRead = "not read yet";
 
@@ -119,14 +120,41 @@ internal static partial class Windows11Taskbar
     /// call it off the UI thread and the mouse hook's.
     /// </summary>
     /// <param name="host">The preview's window, from <see cref="PreviewHostAt"/>.</param>
-    /// <param name="visited">How many elements were looked at, for the log.</param>
-    public static List<PreviewThumbnail> GetPreviewThumbnails(IntPtr host, out int visited)
+    /// <param name="pointer">Where the pointer is: the thumbnails are also found from the element under it.</param>
+    /// <param name="found">How they were found, or what was looked at when they weren't, for the log.</param>
+    public static List<PreviewThumbnail> GetPreviewThumbnails(IntPtr host, Point pointer, out string found)
     {
         // The whole tree, not the filtered views a search uses, which may leave the thumbnails out. It's small.
         var automation = UiAutomation.Automation;
+        var walker = automation.GetRawViewWalker();
         var thumbnails = new List<PreviewThumbnail>();
-        visited = 0;
-        FindThumbnails(automation.ElementFromHandle(host), automation.GetRawViewWalker(), 0, ref visited, thumbnails);
+        var visited = 0;
+        FindThumbnails(automation.ElementFromHandle(host), walker, 0, ref visited, thumbnails);
+        if (thumbnails.Count > 0)
+        {
+            found = $"from the preview's window, {visited} elements in it";
+            return thumbnails;
+        }
+
+        // Going down from the window can stop at its XAML content. Hit-testing reaches into it, and the thumbnail the
+        // pointer is on leads to the others beside it.
+        var chain = new List<string>();
+        var element = automation.ElementFromPoint(new NativeMethods.POINT { X = pointer.X, Y = pointer.Y });
+        for (var level = 0; element is not null && level < MaxPointerLevels; level++)
+        {
+            var className = UiAutomation.Text(element.GetCurrentPropertyValue(UiAutomation.ClassNameProperty));
+            chain.Add(className.Length == 0 ? "(no class)" : className);
+            if (className == ThumbnailClass && walker.GetParentElement(element) is { } strip)
+            {
+                visited = 0;
+                FindThumbnails(strip, walker, MaxPreviewDepth, ref visited, thumbnails);
+                found = $"from the thumbnail under the pointer, {visited} elements beside it";
+                return thumbnails;
+            }
+            element = walker.GetParentElement(element);
+        }
+        found = $"{visited} elements in the preview's window; under the pointer: " +
+                (chain.Count == 0 ? "nothing" : string.Join(" < ", chain));
         return thumbnails;
     }
 

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace AppWindowManager;
 
@@ -61,7 +61,7 @@ internal interface IUIAutomation
     void CompareRuntimeIds();
     void GetRootElement();
     IUIAutomationElement ElementFromHandle(IntPtr hwnd);
-    void ElementFromPoint();
+    IUIAutomationElement? ElementFromPoint(NativeMethods.POINT point);
     void GetFocusedElement();
     void GetRootElementBuildCache();
     void ElementFromHandleBuildCache();
@@ -134,7 +134,7 @@ internal interface IUIAutomationElementArray
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IUIAutomationTreeWalker
 {
-    void GetParentElement();
+    IUIAutomationElement? GetParentElement(IUIAutomationElement element);
     IUIAutomationElement? GetFirstChildElement(IUIAutomationElement element);
     void GetLastChildElement();
     IUIAutomationElement? GetNextSiblingElement(IUIAutomationElement element);
