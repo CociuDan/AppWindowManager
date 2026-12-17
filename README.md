@@ -47,7 +47,7 @@ document's name, leaving out the app's name, the file extension and Office's bra
 |---|---|---|
 | `AppWindowManager/` | C# (.NET 10, Windows Forms) | The tray app: watches windows, learns the order from the taskbar, and moves the buttons back. |
 | `AppWindowManager.Taskbar/` | C++ | The DLL the app loads into Explorer to move thumbnails while they're dragged. |
-| `AppWindowManager.Updater/` | C# (.NET 10, Windows service) | The updater service, which downloads and installs new versions. |
+| `AppWindowManager.Updater/` | C# (.NET 10 Native AOT, Windows service) | The updater service, which downloads and installs new versions. |
 | `AppWindowManager.Installer/` | C# (.NET 10, WPF) | The installer and uninstaller, `AppWindowManager-Setup.exe`. |
 | `AppWindowManager.Shared/` | C# | What the app, the updater and the installer share: where things are installed, how the app talks to the updater, and the package. |
 | `AppWindowManager.Tests/` | C# (xUnit) | Unit tests. |
@@ -258,7 +258,8 @@ copy, which Windows deletes when it next restarts.
 ## Development
 
 Needs the .NET SDK version that `global.json` names, exactly (now 10.0.405, from the
-[.NET 10 downloads](https://dotnet.microsoft.com/download/dotnet/10.0)), and for the taskbar DLL, Visual Studio with
+[.NET 10 downloads](https://dotnet.microsoft.com/download/dotnet/10.0)), and for the taskbar DLL and publishing the
+updater (Native AOT, which needs its linker), Visual Studio with
 the "Desktop development with C++" workload. The build pipeline installs the same SDK. It has to be the same, because
 the SDK picks the version of packages it adds by itself, which the lock files record.
 
@@ -321,8 +322,8 @@ The **Build** workflow (`.github/workflows/build.yml`) runs only when started by
 
 - picks the version: leave it empty to add 1 to the last `v*` tag (the first is 0.0.1), or enter one, such as 1.0.0,
   to jump to it; later runs count up from there (`.github/scripts/Get-NextVersion.ps1`);
-- publishes the app and the updater self-contained and zips them into the installer, stamping the version into all
-  three;
+- publishes the app self-contained and the updater as one native exe (Native AOT), and zips them into the installer,
+  stamping the version into all three;
 - tags the commit, such as `v0.0.3`, and creates a GitHub release with `AppWindowManager-Setup.exe`.
 
 The run's title shows the version it will take, from the `NEXT_VERSION` variable each run saves. That needs a

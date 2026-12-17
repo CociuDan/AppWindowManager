@@ -6,9 +6,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <!-- Windows Forms for the tray icon and the order window, and the Accessibility (MSAA) assembly for reading the taskbar. -->
     <UseWindowsForms>true</UseWindowsForms>
-    <!-- Only for the UI Automation client (System.Windows.Automation), which reads Windows 11's taskbar; no WPF windows.
-         WPF leaves System.IO out of the implicit usings, so it's added back below. -->
-    <UseWPF>true</UseWPF>
+
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
@@ -30,9 +28,6 @@
     <InternalsVisibleTo Include="AppWindowManager.Tests" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Using Include="System.IO" />
-  </ItemGroup>
 
   <!-- The DLL that moves thumbnails inside Explorer, from the C++ project AppWindowManager.Taskbar, which MSBuild
        (Visual Studio's, with the C++ workload) builds, not dotnet. The solution builds it first, in the same

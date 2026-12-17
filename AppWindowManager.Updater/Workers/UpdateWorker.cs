@@ -15,9 +15,11 @@ namespace AppWindowManager.Updater.Workers;
 public sealed class UpdateWorker : BackgroundService
 {
     private const int MoveAttempts = 20;
+    private const int ClearAttempts = 24;
 
     private static readonly TimeSpan AppCloseCheckEvery = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan MoveRetryEvery = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan ClearRetryEvery = TimeSpan.FromSeconds(5);
 
     private readonly GitHubReleases _github = new();
     private readonly SemaphoreSlim _checkGate = new(1, 1);
@@ -31,6 +33,13 @@ public sealed class UpdateWorker : BackgroundService
         UpdaterLog.Write($"Started. Installed version {InstallLayout.InstalledVersion ?? "unknown"}.");
 
         var pipe = PipeServer.RunAsync(HandleAsync, stop);
+        BackgroundWork.Start(
+            () => ClearUpdateFolderAsync(stop),
+            exception =>
+            {
+                if (exception is not OperationCanceledException)
+                    UpdaterLog.Write($"Couldn't clear the update folder: {exception.Message}");
+            });
 
         try
         {
@@ -429,6 +438,42 @@ public sealed class UpdateWorker : BackgroundService
             {
                 Thread.Sleep(MoveRetryEvery);
             }
+        }
+    }
+
+    /// <summary>
+    /// Deletes what's in the .update folder as the updater starts: the installer of the update just installed, with
+    /// the app it unpacked, or one left from before. A download is never offered again after a restart, as the next
+    /// check downloads it again. The installer may still be finishing from there, so it tries again for a while.
+    /// </summary>
+    private async Task ClearUpdateFolderAsync(CancellationToken stop)
+    {
+        if (InstallLayout.InstallFolder is not { } installFolder)
+            return;
+
+        var folder = InstallLayout.UpdateFolder(installFolder);
+        for (var attempt = 0; attempt < ClearAttempts && Directory.Exists(folder); attempt++)
+        {
+            await _checkGate.WaitAsync(stop);
+            try
+            {
+                // A check got there first and is downloading into it.
+                if (_status.State != UpdateState.None)
+                    return;
+                Directory.Delete(folder, recursive: true);
+                UpdaterLog.Write("Deleted the last update's files.");
+                return;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == ClearAttempts - 1)
+                    UpdaterLog.Write($"Couldn't delete the last update's files: {exception.Message}");
+            }
+            finally
+            {
+                _checkGate.Release();
+            }
+            await Task.Delay(ClearRetryEvery, stop);
         }
     }
 

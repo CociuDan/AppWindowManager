@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
-using System.Windows.Automation;
+
 using Microsoft.Win32;
 
 namespace AppWindowManager;
@@ -61,9 +61,11 @@ internal static class TaskbarDiagnostics
         {
             try
             {
-                DescribeAutomation(AutomationElement.FromHandle(tray), 0, lines);
+                var automation = UiAutomation.Automation;
+                // The raw view: every element, as the control view leaves some of the taskbar's out.
+                DescribeAutomation(automation.ElementFromHandle(tray), automation.GetRawViewWalker(), 0, lines);
             }
-            catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException or ArgumentException)
+            catch (Exception ex) when (ex is COMException or InvalidCastException)
             {
                 lines.Add($"  {NativeMethods.ClassNameOf(tray)} 0x{tray:X}: couldn't be read ({ex.GetType().Name}: {ex.Message})");
             }
@@ -118,23 +120,24 @@ internal static class TaskbarDiagnostics
             Describe(child, depth + 1, lines);
     }
 
-    private static void DescribeAutomation(AutomationElement element, int depth, List<string> lines)
+    private static void DescribeAutomation(
+        IUIAutomationElement element, IUIAutomationTreeWalker walker, int depth, List<string> lines)
     {
         if (lines.Count > MaxAutomationLines)
             return;
-        var current = element.Current;
-        var bounds = current.BoundingRectangle;
-        var where = bounds.IsEmpty ? "no bounds" : $"at {bounds.X:0},{bounds.Y:0} size {bounds.Width:0}x{bounds.Height:0}";
-        var id = string.IsNullOrEmpty(current.AutomationId) ? "" : $" id \"{current.AutomationId}\"";
-        lines.Add($"  {new string(' ', depth * 2)}{current.ControlType.ProgrammaticName.Replace("ControlType.", "")} " +
-                  $"\"{current.Name}\" class \"{current.ClassName}\"{id} {where}");
+        var bounds = UiAutomation.Bounds(element.GetCurrentPropertyValue(UiAutomation.BoundingRectangleProperty));
+        var where = bounds.IsEmpty ? "no bounds" : $"at {bounds.X},{bounds.Y} size {bounds.Width}x{bounds.Height}";
+        var automationId = UiAutomation.Text(element.GetCurrentPropertyValue(UiAutomation.AutomationIdProperty));
+        var id = automationId.Length == 0 ? "" : $" id \"{automationId}\"";
+        var type = UiAutomation.ControlTypeName(element.GetCurrentPropertyValue(UiAutomation.ControlTypeProperty));
+        var name = UiAutomation.Text(element.GetCurrentPropertyValue(UiAutomation.NameProperty));
+        var className = UiAutomation.Text(element.GetCurrentPropertyValue(UiAutomation.ClassNameProperty));
+        lines.Add($"  {new string(' ', depth * 2)}{type} \"{name}\" class \"{className}\"{id} {where}");
         if (depth >= MaxAutomationDepth)
             return;
 
-        // The raw view: every element, as the control view leaves some of the taskbar's out.
-        var walker = TreeWalker.RawViewWalker;
-        for (var child = walker.GetFirstChild(element); child is not null && lines.Count <= MaxAutomationLines; child = walker.GetNextSibling(child))
-            DescribeAutomation(child, depth + 1, lines);
+        for (var child = walker.GetFirstChildElement(element); child is not null && lines.Count <= MaxAutomationLines; child = walker.GetNextSiblingElement(child))
+            DescribeAutomation(child, walker, depth + 1, lines);
     }
 
     private static Rectangle ToRectangle(NativeMethods.RECT rect) =>

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using AppWindowManager.Shared;
 
 namespace AppWindowManager.Updater.Models;
@@ -14,7 +15,6 @@ public sealed class UpdaterSettings
     // Keeps a mistyped value, such as "00:00:00", from asking GitHub without a pause.
     private static readonly TimeSpan LeastCheckEvery = TimeSpan.FromSeconds(10);
 
-    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     private TimeSpan _checkEvery = DefaultCheckEvery;
 
@@ -45,8 +45,8 @@ public sealed class UpdaterSettings
             if (File.Exists(InstallLayout.SettingsPath))
             {
                 var text = File.ReadAllText(InstallLayout.SettingsPath);
-                var settings = JsonSerializer.Deserialize<UpdaterSettings>(text) ?? new UpdaterSettings();
-                if (JsonSerializer.Serialize(settings, WriteOptions) != text)
+                var settings = JsonSerializer.Deserialize(text, UpdaterSettingsJson.Default.UpdaterSettings) ?? new UpdaterSettings();
+                if (JsonSerializer.Serialize(settings, UpdaterSettingsJson.Default.UpdaterSettings) != text)
                     settings.Save();
 
                 return settings;
@@ -67,7 +67,7 @@ public sealed class UpdaterSettings
     {
         try
         {
-            File.WriteAllText(InstallLayout.SettingsPath, JsonSerializer.Serialize(this, WriteOptions));
+            File.WriteAllText(InstallLayout.SettingsPath, JsonSerializer.Serialize(this, UpdaterSettingsJson.Default.UpdaterSettings));
         }
         catch (Exception exception)
         {
@@ -75,3 +75,10 @@ public sealed class UpdaterSettings
         }
     }
 }
+
+/// <summary>
+/// How the settings are read and written, made when the updater is built, as Native AOT can't work it out while it runs.
+/// </summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(UpdaterSettings))]
+internal sealed partial class UpdaterSettingsJson : JsonSerializerContext;

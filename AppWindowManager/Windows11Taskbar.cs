@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
-using System.Windows.Automation;
 
 namespace AppWindowManager;
 
@@ -24,11 +23,13 @@ internal static partial class Windows11Taskbar
     {
         var buttons = new List<TaskbarButton>();
         var found = new List<string>();
-        var condition = new PropertyCondition(AutomationElement.ClassNameProperty, ButtonClass);
-        var cache = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
-        cache.Add(AutomationElement.NameProperty);
-        cache.Add(AutomationElement.AutomationIdProperty);
-        cache.Add(AutomationElement.BoundingRectangleProperty);
+        var automation = UiAutomation.Automation;
+        var condition = automation.CreatePropertyCondition(UiAutomation.ClassNameProperty, ButtonClass);
+        var cache = automation.CreateCacheRequest();
+        cache.SetAutomationElementMode(UiAutomation.ElementModeNone);
+        cache.AddProperty(UiAutomation.NameProperty);
+        cache.AddProperty(UiAutomation.AutomationIdProperty);
+        cache.AddProperty(UiAutomation.BoundingRectangleProperty);
 
         var trays = TaskbarDiagnostics.Trays();
         if (trays.Count == 0)
@@ -37,31 +38,27 @@ internal static partial class Windows11Taskbar
         {
             var trayRect = NativeMethods.RectOf(trays[bar]);
             var horizontal = trayRect.Right - trayRect.Left >= trayRect.Bottom - trayRect.Top;
-            AutomationElementCollection elements;
+            var onBar = new List<TaskbarButton>();
             try
             {
-                // The taskbar itself is fetched whole, outside the cache, as the buttons are looked for under it.
-                var tray = AutomationElement.FromHandle(trays[bar]);
-                using (cache.Activate())
-                    elements = tray.FindAll(TreeScope.Descendants, condition);
+                var elements = automation.ElementFromHandle(trays[bar])
+                    .FindAllBuildCache(UiAutomation.ScopeDescendants, condition, cache);
+                for (var i = 0; i < elements.GetLength(); i++)
+                {
+                    var element = elements.GetElement(i);
+                    var bounds = UiAutomation.Bounds(element.GetCachedPropertyValue(UiAutomation.BoundingRectangleProperty));
+                    if (bounds.Width <= 0 || bounds.Height <= 0)
+                        continue;
+                    var id = UiAutomation.Text(element.GetCachedPropertyValue(UiAutomation.AutomationIdProperty));
+                    var appId = id.StartsWith(AppIdPrefix, StringComparison.Ordinal) ? id[AppIdPrefix.Length..] : null;
+                    var name = UiAutomation.Text(element.GetCachedPropertyValue(UiAutomation.NameProperty));
+                    onBar.Add(new TaskbarButton(name, bar, bounds, horizontal, AppId: appId));
+                }
             }
-            catch (Exception ex) when (ex is ElementNotAvailableException or COMException or InvalidOperationException)
+            catch (Exception ex) when (ex is COMException or InvalidCastException)
             {
                 found.Add($"taskbar {bar}: couldn't be read ({ex.GetType().Name}: {ex.Message})");
                 continue;
-            }
-
-            var onBar = new List<TaskbarButton>();
-            foreach (AutomationElement element in elements)
-            {
-                var cached = element.Cached;
-                var bounds = cached.BoundingRectangle;
-                if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
-                    continue;
-                var id = cached.AutomationId;
-                var appId = id.StartsWith(AppIdPrefix, StringComparison.Ordinal) ? id[AppIdPrefix.Length..] : null;
-                var rectangle = new Rectangle((int)bounds.X, (int)bounds.Y, (int)bounds.Width, (int)bounds.Height);
-                onBar.Add(new TaskbarButton(cached.Name, bar, rectangle, horizontal, AppId: appId));
             }
             buttons.AddRange(onBar.OrderBy(b => b.Position));
             found.Add($"taskbar {bar}: {onBar.Count} app buttons");

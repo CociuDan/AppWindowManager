@@ -11,6 +11,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
+    <!-- Compiled ahead of time to one native exe with only the .NET code it uses: about a fifth of a full runtime's size
+         on disk. Building it needs Visual Studio's C++ tools, for the linker. -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The native exe's debug symbols are only for a debugger: they stay out of the package. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <AssemblyTitle>App Window Manager Updater</AssemblyTitle>
   </PropertyGroup>
 

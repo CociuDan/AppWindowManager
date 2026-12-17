@@ -14,6 +14,8 @@ try {
     $msbuild = & $vswhere -latest -prerelease -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
         -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
     if (-not $msbuild) { throw "Building the taskbar DLL needs Visual Studio with the C++ workload." }
+    # The updater's Native AOT build finds the C++ linker through Visual Studio's setup, which looks for vswhere on PATH.
+    $env:PATH = "$(Split-Path $vswhere);$env:PATH"
     & $msbuild AppWindowManager.Taskbar/AppWindowManager.Taskbar.vcxproj -p:Configuration=Release -p:Platform=x64 -nologo -v:minimal
     if ($LASTEXITCODE) { throw 'Building the taskbar DLL failed.' }
 
@@ -23,7 +25,7 @@ try {
     if ($LASTEXITCODE) { throw 'Publishing the app failed.' }
     if (-not (Test-Path package/app/AppWindowManager.Taskbar.dll)) { throw 'The taskbar DLL is missing from the package.' }
     dotnet publish AppWindowManager.Updater --configuration Release --output package/updater `
-        -p:Version=$Version -p:PublishReadyToRun=true -p:UpdateToken=$UpdateToken
+        -p:Version=$Version -p:UpdateToken=$UpdateToken
     if ($LASTEXITCODE) { throw 'Publishing the updater failed.' }
     if (-not $UpdateToken) { Write-Warning 'No -UpdateToken: this installer works, but its updater cannot download updates.' }
     Compress-Archive -Path package/app, package/updater -DestinationPath package/AppWindowManager.zip

@@ -76,11 +76,12 @@ jobs:
           if (-not $env:UpdateToken) {
             throw "The UPDATE_TOKEN secret is missing, so the app couldn't update itself. Add it in the repository's Settings, Secrets and variables, Actions."
           }
-          # Precompiled (ReadyToRun), so the app and the updater start without compiling themselves first.
+          # The app precompiled (ReadyToRun), so it starts without compiling itself first; the updater is compiled to
+          # native code (Native AOT, set in its project).
           dotnet publish AppWindowManager --configuration Release --runtime win-x64 --self-contained --output package/app -p:Version=$env:VERSION -p:PublishReadyToRun=true
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Test-Path package/app/AppWindowManager.Taskbar.dll)) { throw 'The taskbar DLL is missing from the package.' }
-          dotnet publish AppWindowManager.Updater --configuration Release --output package/updater -p:Version=$env:VERSION -p:PublishReadyToRun=true
+          dotnet publish AppWindowManager.Updater --configuration Release --output package/updater -p:Version=$env:VERSION
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Compress-Archive -Path package/app, package/updater -DestinationPath package/AppWindowManager.zip
 

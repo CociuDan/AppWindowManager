@@ -22,5 +22,8 @@
     <!-- The app and the updater wait nearly all the time and allocate little, so they don't need the garbage collector's
          background thread and the memory it keeps aside to collect while the program runs. -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+
+    <!-- Only English resources: the other languages' folders only translate .NET's own messages, which nobody sees. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 </Project>
