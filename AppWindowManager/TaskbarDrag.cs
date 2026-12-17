@@ -302,7 +302,14 @@ internal sealed class TaskbarDrag : IDisposable
 
     /// <summary>Follows a press on a window's button. Returns whether to hold the mouse message back from Windows.</summary>
     private const int MaxPressesNoted = 20;
+    private const int MaxPreviewsNoted = 3;
+
+    // How long the preview gets to fill in before it's described.
+    private static readonly TimeSpan PreviewSettle = TimeSpan.FromMilliseconds(400);
+
     private int _pressesNoted;
+    private int _previewsNoted;
+    private IntPtr _overPopup; // Explorer's window the pointer is over, such as a preview, or zero
 
     /// <summary>
     /// Says in the log that a press on the taskbar wasn't on a button it knows, with the nearest one, so a taskbar read
@@ -325,6 +332,30 @@ internal sealed class TaskbarDrag : IDisposable
         var message = $"A press on the taskbar at {point.X},{point.Y} isn't on a window's button it knows: " +
                       $"{layout.Buttons.Count} known{problem}{near}.{last}";
         ThreadPool.QueueUserWorkItem(_ => Log.Info(message));
+    }
+
+    /// <summary>
+    /// On Windows 11, says in the log how the first few of Explorer's windows the pointer goes over look, such as the
+    /// thumbnail preview, whose thumbnails dragging needs to find. Written off the hook's thread.
+    /// </summary>
+    private void NotePreview(Point point)
+    {
+        if (!TaskbarDiagnostics.IsWindows11 || _previewsNoted >= MaxPreviewsNoted)
+            return;
+        var popup = TaskbarDiagnostics.ExplorerPopupAt(point);
+        if (popup == _overPopup)
+            return;
+        _overPopup = popup;
+        if (popup == IntPtr.Zero)
+            return;
+        _previewsNoted++;
+        var last = _previewsNoted == MaxPreviewsNoted ? $"{Environment.NewLine}  Further ones aren't logged." : "";
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            Thread.Sleep(PreviewSettle);
+            Log.Info($"The pointer went over Explorer's window {NativeMethods.ClassNameOf(popup)} at {point.X},{point.Y}:" +
+                     $"{Environment.NewLine}{TaskbarDiagnostics.DescribeExplorerWindow(popup)}{last}");
+        });
     }
 
     private bool Handle(int message, Point point)
@@ -369,6 +400,7 @@ internal sealed class TaskbarDrag : IDisposable
             case NativeMethods.WM_MOUSEMOVE:
                 if (_window == IntPtr.Zero)
                 {
+                    NotePreview(point);
                     // Which combined button a preview that opens belongs to.
                     var layout = _layout();
                     if (layout.GroupAt(point) is { } group)
