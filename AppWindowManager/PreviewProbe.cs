@@ -28,6 +28,7 @@ internal sealed partial class PreviewProbe : IDisposable
     private const int MaxTreesOnEntry = 5; // the first visits whose whole tree is written
     private const int MaxTreesFound = 3; // the first times thumbnails are found, with the whole tree
     private const long MaxBytes = 3_000_000;
+    private const int MaxExtrasVisits = 4; // the first visits whose Explorer windows are all read, and searched for
     private const int ListenFromVisit = 3; // from this visit on, UI Automation event listeners are registered
     private const int ToolTipOpenedEvent = 20000;
     private const int WindowOpenedEvent = 20016;
@@ -134,12 +135,13 @@ internal sealed partial class PreviewProbe : IDisposable
                           $"{_state()}; {Listening()}; thumbnails found: {(found ? "yes" : "no")}{Environment.NewLine}{text}");
                 }
 
-                if (!extrasThisVisit)
+                if (!extrasThisVisit && visits <= MaxExtrasVisits)
                 {
                     extrasThisVisit = true;
                     Write(ExplorerXamlWindows(root));
-                    var search = RunOn(ApartmentState.MTA, false, SearchDesktop);
-                    Write($"  {"Search of the whole desktop",-40}{search.Text}");
+                    NativeMethods.GetWindowThreadProcessId(root, out var explorer);
+                    var search = RunOn(ApartmentState.MTA, false, a => SearchExplorer(a, explorer));
+                    Write($"  {"Search from the desktop's root",-40}{search.Text}");
                 }
 
                 var treeOnEntry = !treeThisVisit && visits <= MaxTreesOnEntry;
@@ -228,18 +230,32 @@ internal sealed partial class PreviewProbe : IDisposable
         return string.Join(Environment.NewLine, lines);
     }
 
-    /// <summary>Every thumbnail anywhere on the desktop, by a search from its root, the way Inspect finds elements.</summary>
-    private static Result SearchDesktop(IUIAutomation automation)
+    /// <summary>
+    /// The thumbnails in Explorer's windows, found by going from the desktop's root, the way Inspect does, rather than
+    /// from a window. Only Explorer's XAML windows, such as the preview's: a search of every app's window, or of some
+    /// of Explorer's own, can hang for minutes.
+    /// </summary>
+    private static Result SearchExplorer(IUIAutomation automation, uint explorer)
     {
         var condition = automation.CreatePropertyCondition(UiAutomation.ClassNameProperty, ThumbnailClass);
-        var found = automation.GetRootElement().FindAll(UiAutomation.ScopeDescendants, condition);
+        var walker = automation.GetRawViewWalker();
+        var windows = 0;
         var lines = new List<string>();
-        for (var i = 0; i < found.GetLength(); i++)
-            lines.Add($"    {Describe(found.GetElement(i), 0)}");
-        var text = $"thumbnails: {found.GetLength()}";
+        for (var top = walker.GetFirstChildElement(automation.GetRootElement()); top is not null; top = walker.GetNextSiblingElement(top))
+        {
+            if (top.GetCurrentPropertyValue(ProcessIdProperty) is not int pid || pid != explorer)
+                continue;
+            if (!UiAutomation.Text(top.GetCurrentPropertyValue(UiAutomation.ClassNameProperty)).Contains("Xaml", StringComparison.OrdinalIgnoreCase))
+                continue;
+            windows++;
+            var found = top.FindAll(UiAutomation.ScopeDescendants, condition);
+            for (var i = 0; i < found.GetLength(); i++)
+                lines.Add($"    {Describe(found.GetElement(i), 0)}");
+        }
+        var text = $"{windows} of Explorer's XAML windows searched, thumbnails: {lines.Count}";
         if (lines.Count > 0)
             text += Environment.NewLine + string.Join(Environment.NewLine, lines);
-        return new Result(text, found.GetLength());
+        return new Result(text, lines.Count);
     }
 
     /// <summary>Every way of reading the preview, once each.</summary>
