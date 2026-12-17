@@ -304,6 +304,7 @@ internal sealed class TaskbarDrag : IDisposable
     private const int MaxPressesNoted = 20;
     private const int MaxPreviewNotes = 15;
     private const int PreviewReadEveryMs = 200; // while the pointer is over Windows 11's preview
+    private const int PreviewSettleMs = 400; // how long Windows 11's preview gets to fill in before it's first read
     private const long PreviewReadForMs = 30_000; // the longest Windows 11's preview is read for in one go
 
     private int _pressesNoted;
@@ -360,25 +361,37 @@ internal sealed class TaskbarDrag : IDisposable
         // up, and changes as the pointer goes from one app's button to another's, all in the same window. The pointer
         // usually stops on a thumbnail before it's filled in, and a press must find it read by then.
         var layout = _layout();
+        // Not read at once: the only time its thumbnails were found, it was read once, after a moment. Read before its
+        // content is in, it was never found later on, as if UI Automation kept what it first saw; so each time the
+        // pointer comes onto it, it's read with a UI Automation of its own.
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            var until = Environment.TickCount64 + PreviewReadForMs;
-            while (visit == Volatile.Read(ref _previewVisit) && Environment.TickCount64 < until)
+            Thread.Sleep(PreviewSettleMs);
+            var automation = UiAutomation.Create();
+            try
             {
-                var strip = ReadPreview(host, Cursor.Position, layout);
-                if (visit == Volatile.Read(ref _previewVisit))
-                    _preview = strip;
-                Thread.Sleep(PreviewReadEveryMs);
+                var until = Environment.TickCount64 + PreviewReadForMs;
+                while (visit == Volatile.Read(ref _previewVisit) && Environment.TickCount64 < until)
+                {
+                    var strip = ReadPreview(automation, host, Cursor.Position, layout);
+                    if (visit == Volatile.Read(ref _previewVisit))
+                        _preview = strip;
+                    Thread.Sleep(PreviewReadEveryMs);
+                }
+            }
+            finally
+            {
+                Marshal.FinalReleaseComObject(automation);
             }
         });
     }
 
     /// <summary>Windows 11's preview's thumbnails, matched to their windows, or null when they can't all be.</summary>
-    private ThumbnailStrip? ReadPreview(IntPtr host, Point pointer, TaskbarLayout layout)
+    private ThumbnailStrip? ReadPreview(IUIAutomation automation, IntPtr host, Point pointer, TaskbarLayout layout)
     {
         try
         {
-            var thumbnails = Windows11Taskbar.GetPreviewThumbnails(host, pointer, out var found);
+            var thumbnails = Windows11Taskbar.GetPreviewThumbnails(automation, host, pointer, out var found);
             if (thumbnails.Count == 0)
             {
                 NotePreview($"The preview shows no thumbnails yet ({found}).");

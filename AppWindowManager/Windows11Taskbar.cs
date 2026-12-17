@@ -119,13 +119,14 @@ internal static partial class Windows11Taskbar
     /// The thumbnails in the preview, in the order shown, each with its window's title and where it is. Takes a moment:
     /// call it off the UI thread and the mouse hook's.
     /// </summary>
+    /// <param name="automation">UI Automation to read with, from <see cref="UiAutomation.Create"/>.</param>
     /// <param name="host">The preview's window, from <see cref="PreviewHostAt"/>.</param>
     /// <param name="pointer">Where the pointer is: the thumbnails are also found from the element under it.</param>
     /// <param name="found">How they were found, or what was looked at when they weren't, for the log.</param>
-    public static List<PreviewThumbnail> GetPreviewThumbnails(IntPtr host, Point pointer, out string found)
+    public static List<PreviewThumbnail> GetPreviewThumbnails(
+        IUIAutomation automation, IntPtr host, Point pointer, out string found)
     {
         // The whole tree, not the filtered views a search uses, which may leave the thumbnails out. It's small.
-        var automation = UiAutomation.Automation;
         var walker = automation.GetRawViewWalker();
         var thumbnails = new List<PreviewThumbnail>();
         var visited = 0;

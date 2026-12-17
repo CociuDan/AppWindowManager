@@ -34,6 +34,12 @@ internal static class UiAutomation
     /// <summary>UI Automation, made once and shared: it can be called from any thread but the UI thread.</summary>
     public static IUIAutomation Automation => Instance.Value;
 
+    /// <summary>
+    /// A UI Automation of its own, for reading a window afresh: what one learns about a window it may keep, such as
+    /// that a window had no content yet.
+    /// </summary>
+    public static IUIAutomation Create() => (IUIAutomation)new CUIAutomation();
+
     /// <summary>A control type's name, such as "Button" for 50000.</summary>
     public static string ControlTypeName(object? value) =>
         value is int id && id - 50000 is var index && index >= 0 && index < ControlTypes.Length
