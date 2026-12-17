@@ -206,6 +206,9 @@ internal static class Taskbar
         // place), so an order that mixes apps can't be reached. Hiding windows wouldn't get any closer.
         if (before is null || !after.SequenceEqual(before))
             return "taskbar list (as close as the taskbar's grouping allows)";
+        // Windows 11 keeps pinned apps where they're pinned, which hiding windows wouldn't change either.
+        if (TaskbarDiagnostics.IsWindows11)
+            return "taskbar list (pinned apps keep their places)";
 
         Log.Info("Taskbar order unchanged after re-adding the buttons; hiding and re-showing the windows instead.");
         ReaddByHidingWindows(handles);

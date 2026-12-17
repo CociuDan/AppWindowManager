@@ -363,6 +363,12 @@ internal sealed class OrderManager : IDisposable
     private static IReadOnlyList<IntPtr>? ReadTaskbarOrder(IEnumerable<IntPtr> handles)
     {
         var windows = handles.Select(h => AppWindows.TryDescribe(h)).OfType<AppWindow>().ToList();
+        // On Windows 11, the apps' order, each app's windows as they're asked for: so apps already in order are left be.
+        if (TaskbarDiagnostics.IsWindows11)
+        {
+            return TaskbarLayout.BuildByApp(windows, Windows11Taskbar.GetButtons(), GroupOf, AppNames.Of,
+                w => NativeMethods.PackagedAppIdOf(w.Handle)).WindowOrder;
+        }
         return Taskbar.TryGetOrder(windows, out _, out _)?.Select(w => w.Handle).ToList();
     }
 
