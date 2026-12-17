@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using AppWindowManager.Shared;
 
@@ -19,6 +19,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly Icon _icon = AppIcon.Load(SystemInformation.SmallIconSize);
     private readonly TaskbarWatcher _taskbarWatcher;
     private TaskbarDrag? _drag;
+    private readonly PreviewProbe? _probe; // on Windows 11, finds out how its taskbar preview can be read
     private volatile TaskbarHook? _hook; // the DLL in Explorer, for live thumbnail drags; null when it couldn't be set
     private readonly System.Windows.Forms.Timer _hookCheck = new() { Interval = 5000 };
     private string? _hookProblem;
@@ -209,6 +210,8 @@ internal sealed class TrayContext : ApplicationContext
         };
         ApplyMouse();
         ApplyShortcuts();
+        if (TaskbarDiagnostics.IsWindows11)
+            _probe = new PreviewProbe(DescribeMouse);
 
         // A downloaded update only installs when it's chosen, never by itself.
         _updater.UpdateReady += OnUpdateReady;
@@ -404,6 +407,14 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
+    /// <summary>The mouse options now, and whether the mouse is watched, for the preview probe.</summary>
+    private string DescribeMouse()
+    {
+        var mouse = _mouse;
+        return $"drag to reorder {(mouse.Drag ? "on" : "off")}, scroll to switch {(mouse.Scroll ? "on" : "off")}, " +
+               $"mouse {(_drag is null ? "not watched" : "watched")}";
+    }
+
     /// <summary>
     /// Takes the keyboard shortcuts while they're on, and gives them back while they're off. The menu marks any that
     /// another app has taken.
@@ -529,6 +540,7 @@ internal sealed class TrayContext : ApplicationContext
             _updater.Dispose();
             _updateFont.Dispose();
             _drag?.Dispose();
+            _probe?.Dispose();
             _hotKeys.Dispose();
             _switcher?.Dispose();
             _hookCheck.Dispose();

@@ -40,6 +40,9 @@ internal static class UiAutomation
     /// </summary>
     public static IUIAutomation Create() => (IUIAutomation)new CUIAutomation();
 
+    /// <summary>Like <see cref="Create"/>, but Windows 8's UI Automation object, which some providers answer differently.</summary>
+    public static IUIAutomation CreateWindows8() => (IUIAutomation)new CUIAutomation8();
+
     /// <summary>A control type's name, such as "Button" for 50000.</summary>
     public static string ControlTypeName(object? value) =>
         value is int id && id - 50000 is var index && index >= 0 && index < ControlTypes.Length
@@ -56,6 +59,10 @@ internal static class UiAutomation
     [ComImport]
     [Guid("ff48dba4-60ef-4201-aa87-54103eef594e")]
     private class CUIAutomation;
+
+    [ComImport]
+    [Guid("e22ad333-b25f-460c-83d0-0581107395c9")]
+    private class CUIAutomation8;
 }
 
 [ComImport]
@@ -74,14 +81,14 @@ internal interface IUIAutomation
     void ElementFromPointBuildCache();
     void GetFocusedElementBuildCache();
     void CreateTreeWalker();
-    void GetControlViewWalker();
+    IUIAutomationTreeWalker GetControlViewWalker();
     void GetContentViewWalker();
     IUIAutomationTreeWalker GetRawViewWalker();
     void GetRawViewCondition();
     void GetControlViewCondition();
     void GetContentViewCondition();
     IUIAutomationCacheRequest CreateCacheRequest();
-    void CreateTrueCondition();
+    IUIAutomationCondition CreateTrueCondition();
     void CreateFalseCondition();
     IUIAutomationCondition CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
 }
@@ -94,7 +101,7 @@ internal interface IUIAutomationElement
     void SetFocus();
     void GetRuntimeId();
     void FindFirst();
-    void FindAll();
+    IUIAutomationElementArray FindAll(int scope, IUIAutomationCondition condition);
     void FindFirstBuildCache();
     IUIAutomationElementArray FindAllBuildCache(int scope, IUIAutomationCondition condition, IUIAutomationCacheRequest cacheRequest);
     void BuildUpdatedCache();
