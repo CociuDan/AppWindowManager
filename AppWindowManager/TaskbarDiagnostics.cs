@@ -97,47 +97,6 @@ internal static class TaskbarDiagnostics
         return trays;
     }
 
-    /// <summary>
-    /// The window of Explorer's at the point that isn't a taskbar, the desktop or a folder's window, such as the
-    /// thumbnail preview over an app's button; or zero when there's none there.
-    /// </summary>
-    public static IntPtr ExplorerPopupAt(Point point)
-    {
-        var root = NativeMethods.GetAncestor(
-            NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = point.X, Y = point.Y }), NativeMethods.GA_ROOT);
-        var tray = NativeMethods.FindWindow("Shell_TrayWnd", null);
-        if (root == IntPtr.Zero || tray == IntPtr.Zero)
-            return IntPtr.Zero;
-        NativeMethods.GetWindowThreadProcessId(tray, out var explorer);
-        NativeMethods.GetWindowThreadProcessId(root, out var owner);
-        var className = NativeMethods.ClassNameOf(root);
-        var isPopup = owner == explorer
-            && className is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Progman" or "WorkerW" or "CabinetWClass");
-        return isPopup ? root : IntPtr.Zero;
-    }
-
-    /// <summary>
-    /// A window of Explorer's, such as the thumbnail preview, as its windows and as UI Automation show it, for the log.
-    /// Takes a moment: call it off the UI thread and the mouse hook's.
-    /// </summary>
-    public static string DescribeExplorerWindow(IntPtr hwnd)
-    {
-        var lines = new List<string>();
-        Describe(hwnd, 0, lines);
-        lines.Add("  As UI Automation shows it:");
-        try
-        {
-            var automation = UiAutomation.Automation;
-            DescribeAutomation(automation.ElementFromHandle(hwnd), automation.GetRawViewWalker(), 0, lines);
-        }
-        catch (Exception ex) when (ex is COMException or InvalidCastException)
-        {
-            lines.Add($"  couldn't be read ({ex.GetType().Name}: {ex.Message})");
-        }
-        if (lines.Count > MaxAutomationLines)
-            lines = [.. lines.Take(MaxAutomationLines), "  … and more"];
-        return string.Join(Environment.NewLine, lines);
-    }
 
     private static void Describe(IntPtr hwnd, int depth, List<string> lines)
     {

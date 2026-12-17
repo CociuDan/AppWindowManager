@@ -116,4 +116,45 @@ public class Windows11TaskbarTests
         Assert.Null(layout.Detail);
         Assert.Equal([8, 7], layout.WindowOrder!.Select(h => (int)h));
     }
+
+    [Theory]
+    [InlineData("vbr-backup - Visual Studio Code - 5 running windows", "vbr-backup - Visual Studio Code")]
+    [InlineData("Inbox - Mail - 1 running window", "Inbox - Mail")]
+    [InlineData("Notes - 2 running windows draft", "Notes - 2 running windows draft")]
+    public void KnowsAThumbnailsWindowTitle(string name, string title)
+    {
+        Assert.Equal(title, Windows11Taskbar.ThumbnailTitle(name));
+    }
+
+    [Fact]
+    public void APreviewsThumbnailsAreItsWindowsInTheOrderShown()
+    {
+        PreviewThumbnail[] thumbnails =
+        [
+            new("b.cs - Visual Studio Code", new Rectangle(13, 1222, 216, 157)),
+            new("a.cs - Visual Studio Code", new Rectangle(229, 1222, 216, 157)),
+        ];
+        (IntPtr, string)[] windows = [(new IntPtr(1), "a.cs - Visual Studio Code"), (new IntPtr(2), "b.cs - Visual Studio Code")];
+        var code = new ButtonGroup(Buttons[0], [new IntPtr(1), new IntPtr(2)]);
+
+        var strip = Windows11Taskbar.PreviewStrip(thumbnails, windows, [code]);
+
+        Assert.Equal([2, 1], strip!.Group.Windows.Select(h => (int)h));
+        Assert.Equal(new Rectangle(13, 1222, 432, 157), strip.Bounds);
+        Assert.Equal(new IntPtr(1), strip.WindowAt(new Point(300, 1300)));
+        Assert.Same(Buttons[0], strip.Group.Button);
+    }
+
+    [Fact]
+    public void APreviewWithTwoWindowsOfTheSameTitleCantBeDragged()
+    {
+        PreviewThumbnail[] thumbnails =
+        [
+            new("New Tab - Brave", new Rectangle(0, 0, 200, 150)),
+            new("New Tab - Brave", new Rectangle(200, 0, 200, 150)),
+        ];
+        (IntPtr, string)[] windows = [(new IntPtr(1), "New Tab - Brave"), (new IntPtr(2), "New Tab - Brave")];
+
+        Assert.Null(Windows11Taskbar.PreviewStrip(thumbnails, windows, []));
+    }
 }

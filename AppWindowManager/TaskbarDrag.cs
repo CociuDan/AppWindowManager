@@ -302,14 +302,16 @@ internal sealed class TaskbarDrag : IDisposable
 
     /// <summary>Follows a press on a window's button. Returns whether to hold the mouse message back from Windows.</summary>
     private const int MaxPressesNoted = 20;
-    private const int MaxPreviewsNoted = 3;
+    private const int MaxPreviewProblemsNoted = 5;
 
-    // How long the preview gets to fill in before it's described.
-    private static readonly TimeSpan PreviewSettle = TimeSpan.FromMilliseconds(400);
+    // How long Windows 11's preview gets to fill in before its thumbnails are read.
+    private static readonly TimeSpan PreviewSettle = TimeSpan.FromMilliseconds(150);
 
     private int _pressesNoted;
-    private int _previewsNoted;
-    private IntPtr _overPopup; // Explorer's window the pointer is over, such as a preview, or zero
+    private int _previewProblemsNoted;
+    private IntPtr _overPreview; // Windows 11's preview window the pointer is over, or zero
+    private int _previewReads; // counts the reads of Windows 11's preview begun, so only the latest is kept
+    private volatile ThumbnailStrip? _preview; // Windows 11's preview's thumbnails, as last read
 
     /// <summary>
     /// Says in the log that a press on the taskbar wasn't on a button it knows, with the nearest one, so a taskbar read
@@ -335,27 +337,74 @@ internal sealed class TaskbarDrag : IDisposable
     }
 
     /// <summary>
-    /// On Windows 11, says in the log how the first few of Explorer's windows the pointer goes over look, such as the
-    /// thumbnail preview, whose thumbnails dragging needs to find. Written off the hook's thread.
+    /// On Windows 11, when the pointer goes onto the thumbnail preview over an app's button, reads its thumbnails off
+    /// the hook's thread, so a press on one can start dragging it at once. Asking Explorer takes too long to do while
+    /// the mouse waits.
     /// </summary>
-    private void NotePreview(Point point)
+    private void WatchPreview(Point point)
     {
-        if (!TaskbarDiagnostics.IsWindows11 || _previewsNoted >= MaxPreviewsNoted)
+        if (!TaskbarDiagnostics.IsWindows11 || !_options().Drag)
             return;
-        var popup = TaskbarDiagnostics.ExplorerPopupAt(point);
-        if (popup == _overPopup)
+        var host = Windows11Taskbar.PreviewHostAt(point);
+        if (host == _overPreview)
             return;
-        _overPopup = popup;
-        if (popup == IntPtr.Zero)
+        _overPreview = host;
+        var read = Interlocked.Increment(ref _previewReads);
+        _preview = null;
+        if (host == IntPtr.Zero)
             return;
-        _previewsNoted++;
-        var last = _previewsNoted == MaxPreviewsNoted ? $"{Environment.NewLine}  Further ones aren't logged." : "";
+        var layout = _layout();
         ThreadPool.QueueUserWorkItem(_ =>
         {
             Thread.Sleep(PreviewSettle);
-            Log.Info($"The pointer went over Explorer's window {NativeMethods.ClassNameOf(popup)} at {point.X},{point.Y}:" +
-                     $"{Environment.NewLine}{TaskbarDiagnostics.DescribeExplorerWindow(popup)}{last}");
+            if (read != Volatile.Read(ref _previewReads))
+                return;
+            var strip = ReadPreview(host, layout);
+            if (read == Volatile.Read(ref _previewReads))
+                _preview = strip;
         });
+    }
+
+    /// <summary>Windows 11's preview's thumbnails, matched to their windows, or null when they can't all be.</summary>
+    private ThumbnailStrip? ReadPreview(IntPtr host, TaskbarLayout layout)
+    {
+        try
+        {
+            var thumbnails = Windows11Taskbar.GetPreviewThumbnails(host);
+            var windows = layout.Groups
+                .SelectMany(g => g.Windows)
+                .Distinct()
+                .Select(h => (Handle: h, Title: AppWindows.TryDescribe(h)?.Title ?? ""))
+                .ToList();
+            var strip = Windows11Taskbar.PreviewStrip(thumbnails, windows, layout.Groups);
+            if (strip is null && thumbnails.Count >= 2)
+                NotePreviewProblem($"{thumbnails.Count} thumbnails, whose titles aren't each exactly one window's");
+            return strip;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException)
+        {
+            NotePreviewProblem($"{ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Says in the log, the first few times, why the preview's thumbnails can't be dragged.</summary>
+    private void NotePreviewProblem(string problem)
+    {
+        if (Interlocked.Increment(ref _previewProblemsNoted) > MaxPreviewProblemsNoted)
+            return;
+        Log.Info($"The preview's thumbnails can't be dragged: {problem}.");
+    }
+
+    /// <summary>Starts following a press on a thumbnail: a click, or the start of dragging it.</summary>
+    private bool PressThumbnail(ThumbnailStrip strip, IntPtr thumbnail, Point point)
+    {
+        _thumbnail = new ThumbnailDrag(strip, thumbnail);
+        _window = thumbnail;
+        _origin = point;
+        _dragging = false;
+        _ui.Post(_ => _pressed(), null);
+        return true;
     }
 
     private bool Handle(int message, Point point)
@@ -366,20 +415,24 @@ internal sealed class TaskbarDrag : IDisposable
             {
                 if (!_options().Drag)
                     return false;
+
+                // Windows 11: only the preview's thumbnails, read as the pointer went onto it. Windows drags the apps'
+                // buttons itself.
+                if (TaskbarDiagnostics.IsWindows11)
+                {
+                    if (_preview is not { } shown || !shown.Bounds.Contains(point) || Windows11Taskbar.PreviewHostAt(point) == IntPtr.Zero)
+                        return false;
+                    var pressed = shown.WindowAt(point);
+                    return pressed != IntPtr.Zero && PressThumbnail(shown, pressed, point);
+                }
+
                 var layout = _layout();
                 // A thumbnail in the preview of a combined button.
                 if (ThumbnailsAt(point) is { } previewBounds)
                 {
                     var strip = ShownStrip(layout, previewBounds) ?? layout.Strip(previewBounds, _hovered);
                     var thumbnail = strip?.WindowAt(point) ?? IntPtr.Zero;
-                    if (thumbnail == IntPtr.Zero)
-                        return false;
-                    _thumbnail = new ThumbnailDrag(strip!, thumbnail);
-                    _window = thumbnail;
-                    _origin = point;
-                    _dragging = false;
-                    _ui.Post(_ => _pressed(), null);
-                    return true;
+                    return thumbnail != IntPtr.Zero && PressThumbnail(strip!, thumbnail, point);
                 }
 
                 var window = layout.WindowAt(point);
@@ -400,7 +453,7 @@ internal sealed class TaskbarDrag : IDisposable
             case NativeMethods.WM_MOUSEMOVE:
                 if (_window == IntPtr.Zero)
                 {
-                    NotePreview(point);
+                    WatchPreview(point);
                     // Which combined button a preview that opens belongs to.
                     var layout = _layout();
                     if (layout.GroupAt(point) is { } group)
@@ -485,13 +538,17 @@ internal sealed class TaskbarDrag : IDisposable
                 if (thumbnail is not null)
                 {
                     // Let go on the preview, somewhere new: the buttons are put in the order shown, and the preview,
-                    // which closes when they change, is opened again. Off the preview: nothing changes.
+                    // which closes when they change, is opened again (on Windows 10; Windows 11's opens as the pointer
+                    // goes back over the app's button). Off the preview: nothing changes.
                     if (!offPreview && thumbnail.Changed)
                     {
                         var strip = thumbnail.Strip;
                         var length = Math.Max(strip.Bounds.Width, strip.Bounds.Height);
-                        _mover.Readd(thumbnail.ToReadd(),
-                            new Preview(strip.Group.Button.Name, strip.Group.Windows.Count, length / (double)strip.Group.Windows.Count));
+                        var reopen = TaskbarDiagnostics.IsWindows11
+                            ? null
+                            : new Preview(strip.Group.Button.Name, strip.Group.Windows.Count, length / (double)strip.Group.Windows.Count);
+                        _preview = null;
+                        _mover.Readd(thumbnail.ToReadd(), reopen);
                         var order = thumbnail.FullOrder(layout.SavedOrder);
                         _ui.Post(_ => _dropped(order, true), null);
                     }
@@ -567,6 +624,7 @@ internal sealed class TaskbarDrag : IDisposable
         _live = null;
         _thumbnail = null;
         _window = IntPtr.Zero;
+        _overPreview = IntPtr.Zero; // Windows 11's preview is read again once the pointer moves, as it may have changed
         _dragging = false;
         _line?.HideNow();
         _shade?.HideNow();

@@ -12,6 +12,8 @@ internal static partial class Windows11Taskbar
     private const string ButtonClass = "Taskbar.TaskListButtonAutomationPeer";
     private const string AppIdPrefix = "Appid: ";
     private const string PinnedSuffix = " pinned";
+    private const string PreviewHostClass = "XamlExplorerHostIslandWindow";
+    private const string ThumbnailClass = "NamedContainerAutomationPeer";
 
     private static volatile string _lastRead = "not read yet";
 
@@ -99,9 +101,85 @@ internal static partial class Windows11Taskbar
         }
     }
 
+    /// <summary>
+    /// The window that shows the thumbnail preview over an app's button, when it's at the point, or zero. It covers the
+    /// whole screen, with the thumbnails in a row just above the taskbar.
+    /// </summary>
+    public static IntPtr PreviewHostAt(Point point)
+    {
+        var root = NativeMethods.GetAncestor(
+            NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = point.X, Y = point.Y }), NativeMethods.GA_ROOT);
+        return root != IntPtr.Zero && NativeMethods.ClassNameOf(root) == PreviewHostClass ? root : IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// The thumbnails in the preview, in the order shown, each with its window's title and where it is. Takes a moment:
+    /// call it off the UI thread and the mouse hook's.
+    /// </summary>
+    public static List<PreviewThumbnail> GetPreviewThumbnails(IntPtr host)
+    {
+        var automation = UiAutomation.Automation;
+        var condition = automation.CreatePropertyCondition(UiAutomation.ClassNameProperty, ThumbnailClass);
+        var cache = automation.CreateCacheRequest();
+        cache.SetAutomationElementMode(UiAutomation.ElementModeNone);
+        cache.AddProperty(UiAutomation.NameProperty);
+        cache.AddProperty(UiAutomation.BoundingRectangleProperty);
+
+        var thumbnails = new List<PreviewThumbnail>();
+        var elements = automation.ElementFromHandle(host).FindAllBuildCache(UiAutomation.ScopeDescendants, condition, cache);
+        for (var i = 0; i < elements.GetLength(); i++)
+        {
+            var element = elements.GetElement(i);
+            var bounds = UiAutomation.Bounds(element.GetCachedPropertyValue(UiAutomation.BoundingRectangleProperty));
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                continue;
+            var name = UiAutomation.Text(element.GetCachedPropertyValue(UiAutomation.NameProperty));
+            thumbnails.Add(new PreviewThumbnail(ThumbnailTitle(name), bounds));
+        }
+        return thumbnails;
+    }
+
+    /// <summary>A thumbnail's window title: "Inbox - Mail - 2 running windows" is "Inbox - Mail".</summary>
+    public static string ThumbnailTitle(string name) => RunningEndPattern().Replace(name, "");
+
+    /// <summary>
+    /// The preview's thumbnails as a strip of the windows they're of, in the order shown, for dragging them; or null
+    /// when there are fewer than two, or a thumbnail's title isn't exactly one window's, as two windows with the same
+    /// title can't be told apart.
+    /// </summary>
+    /// <param name="thumbnails">The preview's thumbnails, from <see cref="GetPreviewThumbnails"/>.</param>
+    /// <param name="windows">The windows the taskbar shows, with their titles.</param>
+    /// <param name="groups">The app buttons and their windows, for the button the preview is over.</param>
+    public static ThumbnailStrip? PreviewStrip(
+        IReadOnlyList<PreviewThumbnail> thumbnails, IReadOnlyList<(IntPtr Handle, string Title)> windows,
+        IReadOnlyList<ButtonGroup> groups)
+    {
+        if (thumbnails.Count < 2)
+            return null;
+        var handles = new List<IntPtr>();
+        foreach (var thumbnail in thumbnails)
+        {
+            var titled = windows.Where(w => w.Title == thumbnail.Title).ToList();
+            if (titled.Count != 1 || handles.Contains(titled[0].Handle))
+                return null;
+            handles.Add(titled[0].Handle);
+        }
+
+        var bounds = thumbnails.Select(t => t.Bounds).Aggregate(Rectangle.Union);
+        var button = groups.FirstOrDefault(g => g.Windows.Contains(handles[0]))?.Button
+            ?? new TaskbarButton(string.Empty, 0, Rectangle.Empty, bounds.Width >= bounds.Height);
+        return new ThumbnailStrip(new ButtonGroup(button, handles), bounds);
+    }
+
     [GeneratedRegex(@" - (\d+) running windows?")]
     private static partial Regex RunningPattern();
+
+    [GeneratedRegex(@" - \d+ running windows?$")]
+    private static partial Regex RunningEndPattern();
 
     [GeneratedRegex(@"^(\{[0-9A-Fa-f-]{36}\})\\(.+)$")]
     private static partial Regex KnownFolderPattern();
 }
+
+/// <summary>A thumbnail in Windows 11's preview: its window's title, and where it is.</summary>
+internal sealed record PreviewThumbnail(string Title, Rectangle Bounds);

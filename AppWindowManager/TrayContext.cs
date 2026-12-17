@@ -129,8 +129,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add("Put the app icons back in order", null, (_, _) => PutButtonsBack());
         menu.Items.Add("Find a window…", null, (_, _) => FindWindow());
         menu.Items.Add(new ToolStripSeparator());
-        // Windows 11 drags app buttons itself, and has no window's own button to drag or middle-click.
-        drag.Visible = middle.Visible = !TaskbarDiagnostics.IsWindows11;
+        // Windows 11 drags app buttons itself, and has no window's own button to middle-click; its thumbnails are dragged.
+        middle.Visible = !TaskbarDiagnostics.IsWindows11;
         menu.Items.Add(drag);
         menu.Items.Add(scroll);
         menu.Items.Add(middle);
@@ -365,10 +365,9 @@ internal sealed class TrayContext : ApplicationContext
     private void ApplyMouse()
     {
         var settings = _manager.Settings;
-        // Windows 11 drags app buttons itself, and has no window's own button to drag or middle-click.
-        var windows10 = !TaskbarDiagnostics.IsWindows11;
-        var drag = settings.DragToReorder && windows10;
-        _mouse = new TaskbarMouseOptions(drag, settings.ScrollToSwitch, settings.MiddleClickToClose && windows10);
+        // Windows 11 has no window's own button to middle-click; dragging there is only its preview's thumbnails.
+        var drag = settings.DragToReorder;
+        _mouse = new TaskbarMouseOptions(drag, settings.ScrollToSwitch, settings.MiddleClickToClose && !TaskbarDiagnostics.IsWindows11);
 
         if (drag && !_hookCheck.Enabled)
         {

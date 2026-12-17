@@ -174,8 +174,12 @@ accessibility interface, lists them, by the app's ID. So there:
   pinned, as Windows keeps those itself. Each app's windows are added back in their saved order, but as the taskbar
   shows one button for all of them, that order only shows in their previews.
 - **Scroll to switch windows** works over an app's button.
-- **Drag to reorder** and **Middle-click to close** aren't in the menu: Windows drags the apps' buttons itself, and
-  there's no window's own button to drag or middle-click. The DLL that moves thumbnails stays out of Explorer.
+- **Drag to reorder** drags the thumbnails in an app's preview, to put its windows in order: as the pointer goes onto
+  the preview, the app reads its thumbnails through UI Automation, and a press on one starts dragging it, with a
+  picture of the thumbnails making way. Let go, and its windows are put in the order shown and saved. The DLL that
+  moves the real thumbnails stays out of Explorer, so it's always the picture. A preview with two windows of the same
+  title can't be dragged, as they can't be told apart. Windows drags the apps' buttons itself.
+- **Middle-click to close** isn't in the menu: there's no window's own button to middle-click.
 - The keyboard shortcuts, the quick switcher and focus mode work as on Windows 10.
 
 A button is matched to its app by the app's ID (its own, or its Store package's, as for the new Outlook), or by the
