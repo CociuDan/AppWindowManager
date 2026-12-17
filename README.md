@@ -7,7 +7,7 @@ the windows happened to open, so the order you set (with 7+ Taskbar Tweaker, for
 AppWindowManager remembers each window's place, recognises the window when it opens again, and puts its
 button back there.
 
-For Windows 10.
+For Windows 10, and in part Windows 11 (see [On Windows 11](#on-windows-11)).
 
 ## Which windows keep their place
 
@@ -158,6 +158,24 @@ Each person's order and settings are kept in `%LocalAppData%\AppWindowManager\or
 The icon, a white app window in front of a gray one, swapped by a white round arrow over the top and a gray one under the bottom, is drawn in
 `AppWindowManager/Assets/AppIcon.svg`; `tools/Make-AppIcon.ps1` has Edge draw it at each size for `AppIcon.ico`, and the installer draws the same shapes in
 `Views/AppIconMark.xaml`.
+
+## On Windows 11
+
+Windows 11's taskbar is built differently: it shows one button for each app, and only UI Automation, the
+accessibility interface, lists them, by the app's ID. So there:
+
+- **Apps keep their order, not windows.** The app reads the order of the apps' buttons, learns it when you drag them
+  with Windows' own dragging, and puts the apps back in it when they open. A pinned app's button stays where it's
+  pinned, as Windows keeps those itself. Each app's windows are added back in their saved order, but as the taskbar
+  shows one button for all of them, that order only shows in their previews.
+- **Scroll to switch windows** works over an app's button.
+- **Drag to reorder** and **Middle-click to close** aren't in the menu: Windows drags the apps' buttons itself, and
+  there's no window's own button to drag or middle-click. The DLL that moves thumbnails stays out of Explorer.
+- The keyboard shortcuts, the quick switcher and focus mode work as on Windows 10.
+
+A button is matched to its app by the app's ID, or by the exe a Windows-made ID names (such as
+`{1AC14E77-…}\cmd.exe`, a file in the System folder), or else by the app's name on it. An app none of these finds
+leaves the order unknown, and the log says which ("some windows' apps weren't found on the taskbar").
 
 ## Install
 

@@ -79,14 +79,18 @@ internal sealed class TaskbarLayout
 
     private TaskbarLayout(
         IReadOnlyList<LayoutButton> buttons, IReadOnlyList<ButtonGroup> groups, IReadOnlyList<IntPtr> savedOrder,
-        string? problem, string? detail)
+        string? problem, string? detail, IReadOnlyList<IntPtr>? appOrder = null)
     {
         Buttons = buttons;
         Groups = groups;
         SavedOrder = savedOrder;
         Problem = problem;
         Detail = detail;
+        _appOrder = appOrder;
     }
+
+    // On Windows 11, where each button is an app's: the windows app by app in the buttons' order. Null on Windows 10.
+    private readonly IReadOnlyList<IntPtr>? _appOrder;
 
     public static TaskbarLayout Empty { get; } = new([], [], [], null, null);
 
@@ -105,7 +109,7 @@ internal sealed class TaskbarLayout
         var groups = Groups
             .Select(g => g.Windows.All(index.ContainsKey) ? g with { Windows = g.Windows.OrderBy(h => index[h]).ToList() } : g)
             .ToList();
-        return new TaskbarLayout(Buttons, groups, order.ToList(), Problem, Detail);
+        return new TaskbarLayout(Buttons, groups, order.ToList(), Problem, Detail, _appOrder);
     }
 
     /// <summary>The buttons the taskbar combined several windows into, with those windows.</summary>
@@ -157,6 +161,76 @@ internal sealed class TaskbarLayout
             .Select((button, index) => new LayoutButton(button, matched.TryGetValue(index, out var w) ? w.Handle : IntPtr.Zero))
             .ToList();
         return new TaskbarLayout(paired, groups, windows.Select(w => w.Handle).ToList(), problem, detail);
+    }
+
+    /// <summary>
+    /// The layout of Windows 11's taskbar, where each button is an app's, with all its windows: every button is a
+    /// group, even of one window, and none is a single window's, so none can be dragged or middle-clicked by this app.
+    /// A button's app is the one whose ID it has, or the one whose exe its ID names, or else the one whose name it has.
+    /// The windows' order is app by app in the buttons' order, each app's windows in their saved order.
+    /// </summary>
+    /// <param name="windows">The recognised windows, in their saved order.</param>
+    /// <param name="buttons">The app buttons in taskbar order, from <see cref="Windows11Taskbar.GetButtons"/>.</param>
+    /// <param name="groupOf">What the taskbar groups a window's button by: its AppUserModelID, or its exe.</param>
+    /// <param name="appName">The app's name for its exe, as <see cref="AppNames.Of"/> gives it.</param>
+    public static TaskbarLayout BuildByApp(
+        IReadOnlyList<AppWindow> windows, IReadOnlyList<TaskbarButton> buttons, Func<AppWindow, string> groupOf,
+        Func<string, string> appName)
+    {
+        var apps = windows.GroupBy(groupOf, StringComparer.OrdinalIgnoreCase).Select(g => g.ToList()).ToList();
+        var appOf = new int?[buttons.Count];
+        var taken = new HashSet<int>();
+
+        // By the app's ID, or the exe it names.
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            if (buttons[i].AppId is not { } id || Windows11Taskbar.RunningWindows(buttons[i].Name) == 0)
+                continue;
+            var exe = Windows11Taskbar.ExePathOf(id);
+            var app = Enumerable.Range(0, apps.Count).FirstOrDefault(a => !taken.Contains(a) && IsApp(apps[a], id, exe, groupOf), -1);
+            if (app < 0)
+                continue;
+            appOf[i] = app;
+            taken.Add(app);
+        }
+
+        // The rest by name: the app's name for itself, or the end of its windows' titles.
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            var running = Windows11Taskbar.RunningWindows(buttons[i].Name);
+            if (appOf[i] is not null || running == 0)
+                continue;
+            var name = Windows11Taskbar.AppName(buttons[i].Name);
+            var candidates = Enumerable.Range(0, apps.Count)
+                .Where(a => !taken.Contains(a) && IsNamed(apps[a], name, appName))
+                .ToList();
+            if (candidates.Count > 1)
+                candidates = candidates.Where(a => apps[a].Count == running).ToList();
+            if (candidates.Count != 1)
+                continue;
+            appOf[i] = candidates[0];
+            taken.Add(candidates[0]);
+        }
+
+        var groups = new List<ButtonGroup>();
+        var order = new List<IntPtr>();
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            if (appOf[i] is not { } app)
+                continue;
+            var handles = apps[app].Select(w => w.Handle).ToList();
+            groups.Add(new ButtonGroup(buttons[i], handles));
+            order.AddRange(handles);
+        }
+
+        var missing = apps.Where((_, a) => !taken.Contains(a)).ToList();
+        var problem = missing.Count == 0 ? null : "some windows' apps weren't found on the taskbar";
+        var detail = missing.Count == 0
+            ? null
+            : $"not found: {string.Join(", ", missing.Select(a => Path.GetFileName(a[0].ExePath)))}; " +
+              $"buttons: {string.Join(" | ", buttons.Select(b => b.Name))}";
+        var paired = buttons.Select(b => new LayoutButton(b, IntPtr.Zero)).ToList();
+        return new TaskbarLayout(paired, groups, windows.Select(w => w.Handle).ToList(), problem, detail, order);
     }
 
     /// <summary>The combined button at the point, or null.</summary>
@@ -278,7 +352,7 @@ internal sealed class TaskbarLayout
     }
 
     /// <summary>The windows in taskbar order, or null when some can't be told apart (<see cref="Problem"/>).</summary>
-    public IReadOnlyList<IntPtr>? WindowOrder => Problem is null ? WindowsInOrder() : null;
+    public IReadOnlyList<IntPtr>? WindowOrder => Problem is null ? _appOrder ?? WindowsInOrder() : null;
 
     /// <summary>The app's name as its windows' titles end (" - Visual Studio Code"), or null.</summary>
     private static string? NameOf(List<AppWindow> windows)
@@ -287,6 +361,16 @@ internal sealed class TaskbarLayout
         var dash = title.LastIndexOf(" - ", StringComparison.Ordinal);
         return dash >= 0 ? title[(dash + 3)..].Trim() : null;
     }
+
+    /// <summary>Whether the windows are the app the ID is: they're grouped by it, or they're of the exe it names.</summary>
+    private static bool IsApp(List<AppWindow> app, string id, string? exe, Func<AppWindow, string> groupOf) =>
+        string.Equals(groupOf(app[0]), id, StringComparison.OrdinalIgnoreCase)
+        || exe is not null && string.Equals(app[0].ExePath, exe, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the windows' app goes by the name: its own name for itself, or the end of its windows' titles.</summary>
+    private static bool IsNamed(List<AppWindow> app, string name, Func<string, string> appName) =>
+        string.Equals(appName(app[0].ExePath), name, StringComparison.CurrentCultureIgnoreCase)
+        || app.All(w => w.Title == name || w.Title.EndsWith(" - " + name, StringComparison.Ordinal));
 
     private static double Distance(TaskbarButton button, Rectangle bounds)
     {

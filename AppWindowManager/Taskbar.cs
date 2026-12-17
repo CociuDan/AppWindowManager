@@ -14,9 +14,10 @@ public enum ReorderMethod
 
 /// <summary>
 /// A button on the taskbar, as the taskbar's accessibility interface shows it: its name (a window's title, or a pinned
-/// app's name), which taskbar it's on (0 is the main one), and where it is on the screen, in physical pixels.
+/// app's name), which taskbar it's on (0 is the main one), and where it is on the screen, in physical pixels. On
+/// Windows 11, where a button is an app's, <see cref="AppId"/> is the app's ID.
 /// </summary>
-internal sealed record TaskbarButton(string Name, int Bar, Rectangle Bounds, bool Horizontal, bool Hidden = false)
+internal sealed record TaskbarButton(string Name, int Bar, Rectangle Bounds, bool Horizontal, bool Hidden = false, string? AppId = null)
 {
     /// <summary>Where it is along its taskbar: from the left on a horizontal one, from the top on a vertical one.</summary>
     public int Position => Horizontal ? Bounds.Left : Bounds.Top;

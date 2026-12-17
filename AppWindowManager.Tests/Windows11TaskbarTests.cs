@@ -1,0 +1,84 @@
+using System.Drawing;
+using static AppWindowManager.Tests.TestWindows;
+
+namespace AppWindowManager.Tests;
+
+public class Windows11TaskbarTests
+{
+    [Theory]
+    [InlineData("Visual Studio Code - 5 running windows pinned", 5, "Visual Studio Code")]
+    [InlineData("Claude - 1 running window pinned", 1, "Claude")]
+    [InlineData("Settings - 1 running window", 1, "Settings")]
+    [InlineData("Postman pinned", 0, "Postman")]
+    [InlineData("Remote Desktop Manager (RDM) - 1 running window pinned", 1, "Remote Desktop Manager (RDM)")]
+    public void ReadsTheButtonsName(string name, int running, string app)
+    {
+        Assert.Equal(running, Windows11Taskbar.RunningWindows(name));
+        Assert.Equal(app, Windows11Taskbar.AppName(name));
+    }
+
+    [Fact]
+    public void AnAppIdInAKnownFolderNamesItsExe()
+    {
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+
+        Assert.Equal(Path.Combine(system, "cmd.exe"),
+            Windows11Taskbar.ExePathOf(@"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe"), ignoreCase: true);
+        Assert.Null(Windows11Taskbar.ExePathOf("Microsoft.VisualStudioCode"));
+    }
+
+    private const string Cmd = @"C:\Windows\System32\cmd.exe";
+    private const string Telegram = @"C:\Apps\Telegram.exe";
+
+    private static readonly AppWindow Code1 = Window(1, Code, "a.cs - Visual Studio Code");
+    private static readonly AppWindow Code2 = Window(2, Code, "b.cs - Visual Studio Code");
+    private static readonly AppWindow Prompt = Window(3, Cmd, "Command Prompt");
+    private static readonly AppWindow Chat = Window(4, Telegram, "Saved Messages");
+
+    // Code sets its own app ID; Command Prompt is known by its exe's place; Telegram only by its name.
+    private static string GroupOf(AppWindow window) => window.ExePath == Code ? "Microsoft.VisualStudioCode" : window.ExePath;
+    private static string AppName(string exe) => exe == Telegram ? "Telegram" : Path.GetFileNameWithoutExtension(exe);
+
+    private static TaskbarButton Button(string name, int left, string? appId) =>
+        new(name, 0, new Rectangle(left, 1392, 44, 48), true, AppId: appId);
+
+    private static readonly TaskbarButton[] Buttons =
+    [
+        Button("Postman pinned", 0, "com.squirrel.Postman.Postman"),
+        Button("Telegram - 1 running window", 44, "Telegram.TelegramDesktop"),
+        Button("Command Prompt - 1 running window", 88, @"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe"),
+        Button("Visual Studio Code - 2 running windows pinned", 132, "Microsoft.VisualStudioCode"),
+    ];
+
+    [Fact]
+    public void MatchesEachAppsButtonByIdExeOrName()
+    {
+        var layout = TaskbarLayout.BuildByApp([Code1, Code2, Prompt, Chat], Buttons, GroupOf, AppName);
+
+        Assert.Null(layout.Problem);
+        Assert.Equal([[4], [3], [1, 2]], layout.Groups.Select(g => g.Windows.Select(h => (int)h).ToArray()));
+        Assert.Equal([4, 3, 1, 2], layout.WindowOrder!.Select(h => (int)h));
+    }
+
+    [Fact]
+    public void ScrollingFindsTheAppAndNothingIsAWindowsOwnButton()
+    {
+        var layout = TaskbarLayout.BuildByApp([Code1, Code2, Prompt, Chat], Buttons, GroupOf, AppName);
+
+        Assert.Equal([1, 2], layout.GroupAt(new Point(150, 1410))!.Windows.Select(h => (int)h));
+        Assert.Null(layout.GroupAt(new Point(20, 1410))); // Postman, pinned but not running
+        Assert.Equal(IntPtr.Zero, layout.WindowAt(new Point(150, 1410)));
+    }
+
+    [Fact]
+    public void AnAppNotOnTheTaskbarLeavesTheOrderUnknown()
+    {
+        var other = Window(5, @"C:\Apps\Other.exe", "Other");
+
+        var layout = TaskbarLayout.BuildByApp([Code1, Code2, Prompt, Chat, other], Buttons, GroupOf, AppName);
+
+        Assert.NotNull(layout.Problem);
+        Assert.Null(layout.WindowOrder);
+        Assert.Contains("Other.exe", layout.Detail);
+    }
+}

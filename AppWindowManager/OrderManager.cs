@@ -465,6 +465,12 @@ internal sealed class OrderManager : IDisposable
         {
             try
             {
+                // Windows 11's buttons are apps', which only UI Automation lists.
+                if (TaskbarDiagnostics.IsWindows11)
+                {
+                    var apps = Windows11Taskbar.GetButtons();
+                    return (TaskbarLayout.BuildByApp(inOrder, apps, GroupOf, AppNames.Of), Windows11Taskbar.LastRead, apps.Count);
+                }
                 var hook = Hook?.Invoke();
                 var found = Taskbar.GetButtons();
                 var built = TaskbarLayout.Build(inOrder, found, GroupOf,
@@ -473,7 +479,8 @@ internal sealed class OrderManager : IDisposable
             }
             catch (Exception ex)
             {
-                return (TaskbarLayout.Failed($"{ex.GetType().Name}: {ex.Message}"), Taskbar.LastRead, 0);
+                var read = TaskbarDiagnostics.IsWindows11 ? Windows11Taskbar.LastRead : Taskbar.LastRead;
+                return (TaskbarLayout.Failed($"{ex.GetType().Name}: {ex.Message}"), read, 0);
             }
         });
         if (changes == _layoutChanges)
@@ -492,8 +499,10 @@ internal sealed class OrderManager : IDisposable
     private void LogLayout(TaskbarLayout layout, string read, int buttons, int windows)
     {
         var problem = layout.Problem is { } p ? $"; {p} ({layout.Detail})" : "";
-        var summary = $"Read the taskbar: {buttons} buttons, {layout.Buttons.Count} of them matched to the " +
-                      $"{windows} windows open{problem}. Found: {read}.";
+        var matched = TaskbarDiagnostics.IsWindows11
+            ? $"{layout.Groups.Count} of them matched to apps with {layout.Groups.Sum(g => g.Windows.Count)} of the"
+            : $"{layout.Buttons.Count(b => b.IsWindow)} of them matched to the";
+        var summary = $"Read the taskbar: {buttons} buttons, {matched} {windows} windows open{problem}. Found: {read}.";
         if (summary == _lastLayoutSummary)
             return;
         _lastLayoutSummary = summary;

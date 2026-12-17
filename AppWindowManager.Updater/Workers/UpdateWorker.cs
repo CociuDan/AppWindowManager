@@ -337,6 +337,10 @@ public sealed class UpdateWorker : BackgroundService
             }
 
             UpdaterLog.Write($"Swapped in version {version}, {timer.ElapsedMilliseconds} ms after Update now.");
+            // Installed now, so no longer offered: the app opening next asks straight away, before the installer has
+            // replaced this service.
+            _status = new UpdateStatus(UpdateState.None);
+            _ready = null;
             OpenApp(appFolder, sessionId);
             UpdaterLog.Write($"Opened the app, {timer.ElapsedMilliseconds} ms after Update now.");
             DeleteIfThere(oldFolder);

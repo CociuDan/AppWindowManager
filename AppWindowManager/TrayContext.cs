@@ -129,6 +129,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add("Put the app icons back in order", null, (_, _) => PutButtonsBack());
         menu.Items.Add("Find a window…", null, (_, _) => FindWindow());
         menu.Items.Add(new ToolStripSeparator());
+        // Windows 11 drags app buttons itself, and has no window's own button to drag or middle-click.
+        drag.Visible = middle.Visible = !TaskbarDiagnostics.IsWindows11;
         menu.Items.Add(drag);
         menu.Items.Add(scroll);
         menu.Items.Add(middle);
@@ -363,15 +365,18 @@ internal sealed class TrayContext : ApplicationContext
     private void ApplyMouse()
     {
         var settings = _manager.Settings;
-        _mouse = new TaskbarMouseOptions(settings.DragToReorder, settings.ScrollToSwitch, settings.MiddleClickToClose);
+        // Windows 11 drags app buttons itself, and has no window's own button to drag or middle-click.
+        var windows10 = !TaskbarDiagnostics.IsWindows11;
+        var drag = settings.DragToReorder && windows10;
+        _mouse = new TaskbarMouseOptions(drag, settings.ScrollToSwitch, settings.MiddleClickToClose && windows10);
 
-        if (settings.DragToReorder && !_hookCheck.Enabled)
+        if (drag && !_hookCheck.Enabled)
         {
             StartHook();
             _hookCheck.Start();
             _manager.Hook = () => _hook is { IsAlive: true } hook ? hook : null;
         }
-        else if (!settings.DragToReorder && _hookCheck.Enabled)
+        else if (!drag && _hookCheck.Enabled)
         {
             _hookCheck.Stop();
             _manager.Hook = null;

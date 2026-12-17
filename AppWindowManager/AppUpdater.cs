@@ -114,10 +114,12 @@ internal sealed class AppUpdater : IDisposable
     private async Task AnnounceStatusAsync() =>
         Announce(UpdaterPipe.Parse(await UpdaterPipe.SendAsync(UpdaterPipe.StatusCommand, QuickTimeout)));
 
-    // Each new version is announced once.
+    // Each new version is announced once. One that isn't newer than this app is the one just installed, which an
+    // updater not yet restarted may still offer.
     private void Announce(UpdateStatus status)
     {
-        if (status is { State: UpdateState.Ready, Version: { } version } && version != _announced)
+        if (status is { State: UpdateState.Ready, Version: { } version } && version != _announced
+            && Versions.IsNewer(version, CurrentVersion))
         {
             _announced = version;
             UpdateReady?.Invoke(version);
