@@ -317,7 +317,11 @@ internal sealed class TrayContext : ApplicationContext
             return;
         _installing = true;
 
-        Log.Info($"Installing version {_readyVersion}.");
+        // Shown while the updater checks the download, which can take a few seconds.
+        var version = _readyVersion;
+        _updateItem.Text = $"Installing {version}…";
+        _updateItem.Enabled = false;
+        Log.Info($"Installing version {version}.");
         if (await _updater.InstallAsync())
         {
             Log.Info("The updater took the update, so the app closes.");
@@ -326,6 +330,9 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         _installing = false;
+        _updateItem.Text = $"Update to {version}";
+        _updateItem.Enabled = true;
+        Log.Info($"The updater didn't take version {version}.");
         ShowNotification("Couldn't update", "The updater didn't respond. Try again in a moment.");
     }
 

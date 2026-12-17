@@ -97,4 +97,16 @@ public class MatchingTests
     {
         Assert.Equal(expected, Matching.WordSimilarity(a, b), 6);
     }
+
+    [Fact]
+    public void AWindowWithANewTitleTakesTheSlotOpenMostRecently()
+    {
+        var windows = new[] { Window(1, Code, "Restored page - Brave") };
+        var old = Entry("old", Code, "Closed days ago - Brave");
+        old.LastSeen = new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc);
+        var recent = Entry("recent", Code, "Open before the restart - Brave");
+        recent.LastSeen = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc);
+
+        Assert.Equal("recent", Matching.MatchWindowsToEntries(windows, [old, recent])[new IntPtr(1)]);
+    }
 }

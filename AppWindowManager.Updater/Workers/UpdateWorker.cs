@@ -26,6 +26,7 @@ public sealed class UpdateWorker : BackgroundService
     private UpdateStatus _status = new(UpdateState.None);
     private ReleaseSetup? _ready;
     private int _installing;
+    private volatile string? _handedOver; // the version an install was started for, waiting for the app to close
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -279,6 +280,14 @@ public sealed class UpdateWorker : BackgroundService
     /// </summary>
     private async Task<bool> StartInstallAsync(PipeClient client, CancellationToken stop)
     {
+        // Already started, and waiting for the app to close: asked again, as the app gave up waiting for the answer,
+        // it's told so again, so it closes and the install goes on.
+        if (_handedOver is { } started && InstallLayout.InstallFolder is { } folder && IsInstalledApp(client, folder))
+        {
+            UpdaterLog.Write($"Asked again to install version {started}, from session {client.SessionId}, which is under way.");
+            return true;
+        }
+
         if (_ready is not { } ready
             || SetupPath is not { } path
             || InstallLayout.InstallFolder is not { } installFolder
@@ -303,12 +312,14 @@ public sealed class UpdateWorker : BackgroundService
             if (InstallLayout.StagedVersion(installFolder) == ready.Version)
             {
                 // Answered first, so the app closes, which the swap waits for.
+                _handedOver = ready.Version;
                 _ = Task.Run(() => SwapInPreparedApp(path, installFolder, client.SessionId, ready.Version));
                 handedOver = true;
                 return true;
             }
 
             StartFullUpdate(path, client.SessionId);
+            _handedOver = ready.Version; // the installer waits for the app, then replaces this service
             return true;
         }
         catch (Exception exception)
@@ -350,6 +361,7 @@ public sealed class UpdateWorker : BackgroundService
             // replaced this service.
             _status = new UpdateStatus(UpdateState.None);
             _ready = null;
+            _handedOver = null;
             OpenApp(appFolder, sessionId);
             UpdaterLog.Write($"Opened the app, {timer.ElapsedMilliseconds} ms after Update now.");
             DeleteIfThere(oldFolder);
@@ -367,6 +379,7 @@ public sealed class UpdateWorker : BackgroundService
             }
             catch (Exception fallback)
             {
+                _handedOver = null;
                 UpdaterLog.Write($"Couldn't start installing version {version}: {fallback.Message}");
             }
         }

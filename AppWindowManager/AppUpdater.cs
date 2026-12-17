@@ -18,6 +18,10 @@ internal sealed class AppUpdater : IDisposable
     // Dismissing waits for any check under way, then deletes the prepared files.
     private static readonly TimeSpan DismissTimeout = TimeSpan.FromSeconds(30);
 
+    // Installing checks the downloaded installer's checksum first. After the PC has been idle a long time, reading it
+    // from the disk again, while antivirus looks at it, can take many seconds.
+    private static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(2);
+
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = (int)AskEvery.TotalMilliseconds };
     private string? _announced;
 
@@ -88,7 +92,7 @@ internal sealed class AppUpdater : IDisposable
     /// so the caller closes the app straight after this returns true.
     /// </summary>
     public async Task<bool> InstallAsync() =>
-        await UpdaterPipe.SendAsync(UpdaterPipe.InstallCommand, QuickTimeout) == UpdaterPipe.OkReply;
+        await UpdaterPipe.SendAsync(UpdaterPipe.InstallCommand, InstallTimeout) == UpdaterPipe.OkReply;
 
     /// <summary>Whether the updater checks for updates by itself, or null if it can't be asked, such as in a build that wasn't installed.</summary>
     public async Task<bool?> IsAutomaticAsync()

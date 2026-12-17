@@ -7,12 +7,15 @@ internal static class Matching
     /// Pairs windows with entries, each used once. A window can only be an entry of the same app (exe). Among those,
     /// the same title counts most, then a similar title, the same window class and a similar place on the screen, so an
     /// app with several windows gets each back in its own slot. An app's window whose title changed still takes that
-    /// app's free slot, unless <paramref name="allow"/> says it may not.
+    /// app's free slot, unless <paramref name="allow"/> says it may not. Between slots that fit equally, as an app's
+    /// maximised windows with new titles fit all its slots, the one whose window was open most recently wins: the
+    /// windows an app restores after a restart are the ones open before it, not ones closed days ago.
     /// </summary>
     public static Dictionary<IntPtr, string> MatchWindowsToEntries(
         IEnumerable<AppWindow> windows, IEnumerable<Entry> entries, Func<AppWindow, Entry, bool>? allow = null)
     {
         var candidates = entries.ToList();
+        var lastSeen = candidates.ToDictionary(e => e.Id, e => e.LastSeen);
         var pairs = new List<(IntPtr Window, string Entry, double Score)>();
         foreach (var window in windows)
         {
@@ -26,10 +29,11 @@ internal static class Matching
             }
         }
 
-        // Greedy one-to-one assignment: best-scoring pairs first. A stable sort keeps ties in the given order.
+        // Greedy one-to-one assignment: best-scoring pairs first, then the most recently open slots. A stable sort keeps
+        // the rest in the given order.
         var result = new Dictionary<IntPtr, string>();
         var usedEntries = new HashSet<string>();
-        foreach (var pair in pairs.OrderByDescending(p => p.Score))
+        foreach (var pair in pairs.OrderByDescending(p => p.Score).ThenByDescending(p => lastSeen[p.Entry]))
         {
             if (result.ContainsKey(pair.Window) || usedEntries.Contains(pair.Entry))
                 continue;

@@ -94,7 +94,12 @@ internal sealed class OrderManager : IDisposable
         try
         {
             var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle) && !w.Elsewhere).ToList();
-            var desired = Ordering.InSavedOrder(windows, _state.Entries, _map).Select(w => w.Handle).ToList();
+            var ordered = Ordering.InSavedOrder(windows, _state.Entries, _map);
+            // Windows 11 always shows an app's windows together, where its first one is: asked for apart, they'd never
+            // be found in order, and every start would put all the buttons back.
+            var desired = TaskbarDiagnostics.IsWindows11
+                ? ordered.GroupBy(GroupOf).SelectMany(g => g).Select(w => w.Handle).ToList()
+                : ordered.Select(w => w.Handle).ToList();
             var method = _state.Settings.ReorderMethod;
 
             var result = await Task.Run(() => Taskbar.Reorder(desired, method, () => ReadTaskbarOrder(desired)));
