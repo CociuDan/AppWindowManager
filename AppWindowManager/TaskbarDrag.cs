@@ -302,16 +302,18 @@ internal sealed class TaskbarDrag : IDisposable
 
     /// <summary>Follows a press on a window's button. Returns whether to hold the mouse message back from Windows.</summary>
     private const int MaxPressesNoted = 20;
-    private const int MaxPreviewProblemsNoted = 5;
-
-    // How long Windows 11's preview gets to fill in before its thumbnails are read.
-    private static readonly TimeSpan PreviewSettle = TimeSpan.FromMilliseconds(150);
+    private const int MaxPreviewNotes = 15;
+    private const long PreviewReadEveryMs = 250; // while the pointer moves over Windows 11's preview
 
     private int _pressesNoted;
-    private int _previewProblemsNoted;
+    private int _previewNotes;
+    private string? _lastPreviewNote;
     private IntPtr _overPreview; // Windows 11's preview window the pointer is over, or zero
-    private int _previewReads; // counts the reads of Windows 11's preview begun, so only the latest is kept
+    private int _previewVisit; // counts the times the pointer went onto Windows 11's preview, so a read from an earlier one is dropped
+    private int _previewReading; // 1 while Windows 11's preview is being read
+    private long _previewReadAt; // when the last read of Windows 11's preview began, in Environment.TickCount64
     private volatile ThumbnailStrip? _preview; // Windows 11's preview's thumbnails, as last read
+    private readonly object _noteLock = new();
 
     /// <summary>
     /// Says in the log that a press on the taskbar wasn't on a button it knows, with the nearest one, so a taskbar read
@@ -346,22 +348,36 @@ internal sealed class TaskbarDrag : IDisposable
         if (!TaskbarDiagnostics.IsWindows11 || !_options().Drag)
             return;
         var host = Windows11Taskbar.PreviewHostAt(point);
-        if (host == _overPreview)
-            return;
-        _overPreview = host;
-        var read = Interlocked.Increment(ref _previewReads);
-        _preview = null;
+        if (host != _overPreview)
+        {
+            _overPreview = host;
+            Interlocked.Increment(ref _previewVisit);
+            _preview = null;
+            _previewReadAt = 0;
+        }
         if (host == IntPtr.Zero)
             return;
+
+        // Read again every so often while the pointer moves over it: the preview fills in, slides up, and changes as
+        // the pointer goes from one app's button to another's, all in the same window.
+        var now = Environment.TickCount64;
+        if (now - _previewReadAt < PreviewReadEveryMs || Interlocked.CompareExchange(ref _previewReading, 1, 0) != 0)
+            return;
+        _previewReadAt = now;
+        var visit = Volatile.Read(ref _previewVisit);
         var layout = _layout();
         ThreadPool.QueueUserWorkItem(_ =>
         {
-            Thread.Sleep(PreviewSettle);
-            if (read != Volatile.Read(ref _previewReads))
-                return;
-            var strip = ReadPreview(host, layout);
-            if (read == Volatile.Read(ref _previewReads))
-                _preview = strip;
+            try
+            {
+                var strip = ReadPreview(host, layout);
+                if (visit == Volatile.Read(ref _previewVisit))
+                    _preview = strip;
+            }
+            finally
+            {
+                Volatile.Write(ref _previewReading, 0);
+            }
         });
     }
 
@@ -371,29 +387,50 @@ internal sealed class TaskbarDrag : IDisposable
         try
         {
             var thumbnails = Windows11Taskbar.GetPreviewThumbnails(host);
+            if (thumbnails.Count == 0)
+            {
+                NotePreview("The preview shows no thumbnails yet.");
+                return null;
+            }
             var windows = layout.Groups
                 .SelectMany(g => g.Windows)
                 .Distinct()
                 .Select(h => (Handle: h, Title: AppWindows.TryDescribe(h)?.Title ?? ""))
                 .ToList();
             var strip = Windows11Taskbar.PreviewStrip(thumbnails, windows, layout.Groups);
-            if (strip is null && thumbnails.Count >= 2)
-                NotePreviewProblem($"{thumbnails.Count} thumbnails, whose titles aren't each exactly one window's");
+            var at = thumbnails.Select(t => t.Bounds).Aggregate(Rectangle.Union);
+            var where = $"at {at.X},{at.Y} size {at.Width}x{at.Height}";
+            if (strip is not null)
+                NotePreview($"The preview shows {thumbnails.Count} thumbnails {where}, each matched to its window, so they can be dragged.");
+            else if (thumbnails.Count == 1)
+                NotePreview($"The preview shows 1 thumbnail {where}: nothing to drag.");
+            else
+                NotePreview($"The preview shows {thumbnails.Count} thumbnails {where}, but they can't be dragged, as not each one's title is exactly one open window's.");
             return strip;
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException)
         {
-            NotePreviewProblem($"{ex.GetType().Name}: {ex.Message}");
+            NotePreview($"The preview's thumbnails couldn't be read: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }
 
-    /// <summary>Says in the log, the first few times, why the preview's thumbnails can't be dragged.</summary>
-    private void NotePreviewProblem(string problem)
+    /// <summary>
+    /// Says in the log how a drag in Windows 11's preview goes, the first few times, skipping a note just like the last.
+    /// Call it off the hook's thread, or it writes from the thread pool.
+    /// </summary>
+    private void NotePreview(string note)
     {
-        if (Interlocked.Increment(ref _previewProblemsNoted) > MaxPreviewProblemsNoted)
-            return;
-        Log.Info($"The preview's thumbnails can't be dragged: {problem}.");
+        lock (_noteLock)
+        {
+            if (note == _lastPreviewNote || _previewNotes >= MaxPreviewNotes)
+                return;
+            _lastPreviewNote = note;
+            _previewNotes++;
+            if (_previewNotes == MaxPreviewNotes)
+                note += " Further ones aren't logged.";
+        }
+        ThreadPool.QueueUserWorkItem(_ => Log.Info(note));
     }
 
     /// <summary>Starts following a press on a thumbnail: a click, or the start of dragging it.</summary>
@@ -420,8 +457,15 @@ internal sealed class TaskbarDrag : IDisposable
                 // buttons itself.
                 if (TaskbarDiagnostics.IsWindows11)
                 {
-                    if (_preview is not { } shown || !shown.Bounds.Contains(point) || Windows11Taskbar.PreviewHostAt(point) == IntPtr.Zero)
+                    if (Windows11Taskbar.PreviewHostAt(point) == IntPtr.Zero)
                         return false;
+                    var shown = _preview;
+                    if (shown is null || !shown.Bounds.Contains(point))
+                    {
+                        var known = shown is null ? "none read that can be dragged" : $"as last read, at {shown.Bounds.X},{shown.Bounds.Y} size {shown.Bounds.Width}x{shown.Bounds.Height}";
+                        NotePreview($"A press on the preview at {point.X},{point.Y} isn't on a thumbnail it knows (thumbnails: {known}), so it's left to Windows.");
+                        return false;
+                    }
                     var pressed = shown.WindowAt(point);
                     return pressed != IntPtr.Zero && PressThumbnail(shown, pressed, point);
                 }
@@ -548,6 +592,8 @@ internal sealed class TaskbarDrag : IDisposable
                             ? null
                             : new Preview(strip.Group.Button.Name, strip.Group.Windows.Count, length / (double)strip.Group.Windows.Count);
                         _preview = null;
+                        if (TaskbarDiagnostics.IsWindows11)
+                            NotePreview($"A thumbnail was dragged in the preview: its {strip.Group.Windows.Count} windows are put in the order shown.");
                         _mover.Readd(thumbnail.ToReadd(), reopen);
                         var order = thumbnail.FullOrder(layout.SavedOrder);
                         _ui.Post(_ => _dropped(order, true), null);

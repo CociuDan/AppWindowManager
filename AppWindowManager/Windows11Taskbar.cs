@@ -14,6 +14,8 @@ internal static partial class Windows11Taskbar
     private const string PinnedSuffix = " pinned";
     private const string PreviewHostClass = "XamlExplorerHostIslandWindow";
     private const string ThumbnailClass = "NamedContainerAutomationPeer";
+    private const int MaxPreviewDepth = 6; // the thumbnails are four levels under the preview's window
+    private const int MaxPreviewElements = 300;
 
     private static volatile string _lastRead = "not read yet";
 
@@ -118,24 +120,11 @@ internal static partial class Windows11Taskbar
     /// </summary>
     public static List<PreviewThumbnail> GetPreviewThumbnails(IntPtr host)
     {
+        // The whole tree, not the filtered views a search uses, which may leave the thumbnails out. It's small.
         var automation = UiAutomation.Automation;
-        var condition = automation.CreatePropertyCondition(UiAutomation.ClassNameProperty, ThumbnailClass);
-        var cache = automation.CreateCacheRequest();
-        cache.SetAutomationElementMode(UiAutomation.ElementModeNone);
-        cache.AddProperty(UiAutomation.NameProperty);
-        cache.AddProperty(UiAutomation.BoundingRectangleProperty);
-
         var thumbnails = new List<PreviewThumbnail>();
-        var elements = automation.ElementFromHandle(host).FindAllBuildCache(UiAutomation.ScopeDescendants, condition, cache);
-        for (var i = 0; i < elements.GetLength(); i++)
-        {
-            var element = elements.GetElement(i);
-            var bounds = UiAutomation.Bounds(element.GetCachedPropertyValue(UiAutomation.BoundingRectangleProperty));
-            if (bounds.Width <= 0 || bounds.Height <= 0)
-                continue;
-            var name = UiAutomation.Text(element.GetCachedPropertyValue(UiAutomation.NameProperty));
-            thumbnails.Add(new PreviewThumbnail(ThumbnailTitle(name), bounds));
-        }
+        var visited = 0;
+        FindThumbnails(automation.ElementFromHandle(host), automation.GetRawViewWalker(), 0, ref visited, thumbnails);
         return thumbnails;
     }
 
@@ -169,6 +158,27 @@ internal static partial class Windows11Taskbar
         var button = groups.FirstOrDefault(g => g.Windows.Contains(handles[0]))?.Button
             ?? new TaskbarButton(string.Empty, 0, Rectangle.Empty, bounds.Width >= bounds.Height);
         return new ThumbnailStrip(new ButtonGroup(button, handles), bounds);
+    }
+
+    /// <summary>Adds the thumbnails under the element, in the order shown, without looking inside them.</summary>
+    private static void FindThumbnails(
+        IUIAutomationElement element, IUIAutomationTreeWalker walker, int depth, ref int visited, List<PreviewThumbnail> thumbnails)
+    {
+        for (var child = walker.GetFirstChildElement(element); child is not null && visited < MaxPreviewElements; child = walker.GetNextSiblingElement(child))
+        {
+            visited++;
+            if (UiAutomation.Text(child.GetCurrentPropertyValue(UiAutomation.ClassNameProperty)) != ThumbnailClass)
+            {
+                if (depth < MaxPreviewDepth)
+                    FindThumbnails(child, walker, depth + 1, ref visited, thumbnails);
+                continue;
+            }
+            var bounds = UiAutomation.Bounds(child.GetCurrentPropertyValue(UiAutomation.BoundingRectangleProperty));
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                continue;
+            var name = UiAutomation.Text(child.GetCurrentPropertyValue(UiAutomation.NameProperty));
+            thumbnails.Add(new PreviewThumbnail(ThumbnailTitle(name), bounds));
+        }
     }
 
     [GeneratedRegex(@" - (\d+) running windows?")]
