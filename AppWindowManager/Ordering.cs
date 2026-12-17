@@ -75,8 +75,9 @@ internal static class Ordering
     /// puts a new window's button.
     /// A window opened while its app already had windows open, as when a new browser window is opened, is a new one:
     /// it only takes a free slot whose title its own clearly matches (<see cref="Matching.StrongTitle"/>), such as a
-    /// closed window brought back, and otherwise goes last. Any free slot of its app is only for a window of an app
-    /// that's starting, whose windows all just opened.
+    /// closed window brought back, and otherwise goes last. A title any empty window has, such as "New Tab - Brave",
+    /// matches no slot that way: the closed empty window's place isn't the new one's. Any free slot of its app is only
+    /// for a window of an app that's starting, whose windows all just opened.
     /// </summary>
     /// <param name="settling">The windows that have just opened, with their current titles.</param>
     /// <param name="provisional">Ids of slots made for settling windows; kept up to date here.</param>
@@ -94,7 +95,9 @@ internal static class Ordering
         var taken = map.Values.ToHashSet();
         var free = entries.Where(e => !taken.Contains(e.Id) && !provisional.Contains(e.Id));
         bool Allow(AppWindow window, Entry entry) =>
-            running is null || !running.Contains(window.ExePath) || Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
+            running is null || !running.Contains(window.ExePath)
+            || !Matching.IsPlaceholder(window.Title, AppNames.Of(window.ExePath))
+            && Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
         foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free, Allow))
             map[handle] = id;
 

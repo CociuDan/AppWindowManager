@@ -22,7 +22,8 @@ moves to the right place once the real title shows.
 
 A window you open while its app already has windows open, such as a new browser window, is a new one: it goes last,
 not into the place of one of the app's closed windows. Only if its title turns out to be a closed window's, as when you
-bring a closed window back, does it take that window's place.
+bring a closed window back, does it take that window's place. A title every empty window has ("New Tab - Brave", or
+just the app's name) doesn't count: a new empty window goes last even where an empty window was closed.
 
 Apps like Word open a window first and the document later: Word's start screen is a window titled just "Word",
 which takes one of Word's places until you open a document in it. A window like that, whose title doesn't show which

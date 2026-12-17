@@ -46,6 +46,24 @@ internal static class Matching
     /// <summary>A title at least this similar to a slot's counts as that slot's window, not just another of its app's.</summary>
     public const double StrongTitle = 0.5;
 
+    // What browsers call an empty window's page.
+    private static readonly HashSet<string> EmptyPages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "New Tab", "New Private Tab", "New Incognito Tab", "New InPrivate Tab", "InPrivate", "Private Browsing",
+        "Start Page", "Speed Dial", "New Window", "Untitled",
+    };
+
+    /// <summary>
+    /// Whether the title says nothing about which of its app's windows it is: an empty browser window's ("New Tab -
+    /// Brave"), or just the app's name (<paramref name="appName"/>, its name for itself), as a window shows while it
+    /// loads. Every empty window has the same one.
+    /// </summary>
+    public static bool IsPlaceholder(string title, string? appName = null)
+    {
+        var core = Core(title, AppNameOf(title) ?? appName).Trim();
+        return core.Length == 0 || EmptyPages.Contains(core);
+    }
+
     /// <summary>How well a window fits an entry; 0 when it can't be that entry (another app).</summary>
     internal static double Score(AppWindow window, Entry entry)
     {

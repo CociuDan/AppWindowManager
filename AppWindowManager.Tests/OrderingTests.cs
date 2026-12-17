@@ -184,6 +184,39 @@ public class RematchTests
     }
 
     [Fact]
+    public void ANewEmptyWindowGoesLastEvenWhereAnEmptyWindowClosed()
+    {
+        // An empty Brave window in the middle closed; its slot is still titled like any empty window.
+        const string brave = @"C:\Apps\brave.exe";
+        var entries = new List<Entry>
+        {
+            TestWindows.Entry("first", brave, "Mail - Brave"),
+            TestWindows.Entry("empty", brave, "New Tab - Brave"),
+            TestWindows.Entry("last", brave, "News - Brave"),
+        };
+        var map = new Dictionary<IntPtr, string> { [new IntPtr(8)] = "first", [new IntPtr(9)] = "last" };
+        var provisional = new HashSet<string>();
+        var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { brave };
+        var window = TestWindows.Window(1, brave, "New Tab - Brave");
+
+        Assert.False(Ordering.Rematch([window], entries, map, provisional, Now, running));
+
+        Assert.Equal(map[window.Handle], entries[^1].Id);
+        Assert.NotEqual("empty", map[window.Handle]);
+    }
+
+    [Theory]
+    [InlineData("New Tab - Brave", true)]
+    [InlineData("New Private Tab - Brave", true)]
+    [InlineData("Visual Studio Code", true)]
+    [InlineData("Mail - Brave", false)]
+    [InlineData("New tab ideas - Brave", false)]
+    [InlineData("Alpha - Visual Studio Code", false)]
+    public void KnowsATitleAnyEmptyWindowHas(string title, bool placeholder)
+    {
+        Assert.Equal(placeholder, Matching.IsPlaceholder(title, "Visual Studio Code"));
+    }
+    [Fact]
     public void AnAppStartingTakesItsSlotsWhateverTheTitles()
     {
         const string brave = @"C:\Apps\brave.exe";
