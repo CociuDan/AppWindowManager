@@ -236,6 +236,15 @@ internal sealed class TaskbarLayout
         return new TaskbarLayout(paired, groups, windows.Select(w => w.Handle).ToList(), problem, detail, order);
     }
 
+    /// <summary>
+    /// The combined buttons whose thumbnails Explorer shows in another order than the saved one, each with the windows
+    /// to take off and put back, one after another, to set that right.
+    /// </summary>
+    public List<(ButtonGroup Group, List<IntPtr> Readd)> Misplaced() =>
+        Groups.Select(g => (g, Taskbar.ToReadd(g.Windows, SavedOrder.Where(g.Windows.Contains).ToList())))
+            .Where(p => p.Item2.Count > 0)
+            .ToList();
+
     /// <summary>The combined button at the point, or null.</summary>
     public ButtonGroup? GroupAt(Point point) => Groups.FirstOrDefault(g => g.Button.Bounds.Contains(point));
 

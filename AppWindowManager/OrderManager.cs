@@ -36,6 +36,11 @@ internal sealed class OrderManager : IDisposable
     /// </summary>
     private readonly HashSet<IntPtr> _unconfirmed = [];
 
+    /// <summary>Open windows hidden since the last <see cref="Sync"/>: shown again by then, their buttons are last.</summary>
+    private readonly HashSet<IntPtr> _hidden = [];
+    /// <summary>The thumbnail order last put right, so one Explorer won't change isn't tried over and over.</summary>
+    private List<IntPtr> _restoredFrom = [];
+
     private readonly System.Windows.Forms.Timer _syncTimer = new() { Interval = SyncDelayMs };
     private readonly System.Windows.Forms.Timer _learnTimer = new() { Interval = LearnIntervalMs };
     private WindowEvents? _events;
@@ -214,7 +219,10 @@ internal sealed class OrderManager : IDisposable
         if (gone)
         {
             if (known)
+            {
+                _hidden.Add(hwnd);
                 ScheduleSync();
+            }
             return;
         }
 
@@ -268,6 +276,10 @@ internal sealed class OrderManager : IDisposable
             _openedAt.Remove(handle);
             _unconfirmed.Remove(handle);
         }
+
+        foreach (var window in windows.Where(w => _hidden.Contains(w.Handle) && _map.ContainsKey(w.Handle)))
+            Log.Info($"Hidden and shown again: {Describe(window)}");
+        _hidden.Clear();
 
         var fresh = windows.Where(w => !_map.ContainsKey(w.Handle)).ToList();
         foreach (var window in fresh)
@@ -403,6 +415,7 @@ internal sealed class OrderManager : IDisposable
 
         var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle) && !w.Elsewhere).ToList();
         _busy = true;
+        var changes = _layoutChanges;
         TaskbarLayout layout;
         try
         {
@@ -415,6 +428,9 @@ internal sealed class OrderManager : IDisposable
 
         // While windows settle, or just after a reorder, their buttons are still being put in place.
         var canLearn = _settled && _openedAt.Count == 0 && DateTime.UtcNow - _lastApply >= QuietAfterApply && windows.Count >= 2;
+        // Not when a thumbnail was dropped, or windows came or went, while the taskbar was being read.
+        if (canLearn && changes == _layoutChanges && _pendingApply is null && !_rerunSync && !_syncTimer.Enabled)
+            await RestoreThumbnailsAsync(layout);
         if (canLearn && layout.WindowOrder is null)
         {
             if (layout.Problem != _lastProblem)
@@ -436,6 +452,45 @@ internal sealed class OrderManager : IDisposable
         }
 
         RunPendingSync();
+    }
+
+    /// <summary>
+    /// Puts a combined button's thumbnails back in the saved order when Explorer shows them in another. It adds a
+    /// window's button last again when the window is hidden and shown, for one, which opens and closes no window.
+    /// Waits while a preview is open, as a thumbnail may be being dragged in it. Only with the DLL in Explorer, which
+    /// is what says the order they're really in.
+    /// </summary>
+    private async Task RestoreThumbnailsAsync(TaskbarLayout layout)
+    {
+        var misplaced = layout.Misplaced();
+        if (misplaced.Count == 0)
+        {
+            _restoredFrom = [];
+            return;
+        }
+        var shown = misplaced.SelectMany(p => p.Group.Windows).ToList();
+        if (shown.SequenceEqual(_restoredFrom) || Taskbar.OpenPreview() is not null)
+            return;
+        _restoredFrom = shown;
+
+        _busy = true;
+        try
+        {
+            foreach (var (group, readd) in misplaced)
+            {
+                var titles = _open.ToDictionary(w => w.Handle, w => w.Title);
+                Log.Info($"Explorer changed the order of \"{group.Button.Name}\" to: " +
+                         $"{string.Join(" | ", group.Windows.Select(h => titles.GetValueOrDefault(h, "?")))}. " +
+                         $"Putting back {readd.Count} of {group.Windows.Count}.");
+                await Task.Run(() => Taskbar.PutBack(readd));
+            }
+        }
+        finally
+        {
+            _lastApply = DateTime.UtcNow;
+            _busy = false;
+        }
+        RefreshLayout();
     }
 
     private bool _readLayoutAgain;

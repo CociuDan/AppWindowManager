@@ -241,6 +241,9 @@ internal static class Taskbar
         }
     }
 
+    /// <summary>As <see cref="ReaddEach"/>, from any thread; returns once it's done.</summary>
+    public static void PutBack(IReadOnlyList<IntPtr> handles) => RunOnStaThread(() => ReaddEach(handles));
+
     /// <summary>
     /// The windows in the order of the buttons named after them, or null when a window has no button of its own.
     /// <paramref name="buttonNames"/> are in taskbar order; buttons of windows not given (pinned apps, say) are skipped.

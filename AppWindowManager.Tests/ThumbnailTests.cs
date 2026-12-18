@@ -33,6 +33,26 @@ public class ThumbnailTests
         Assert.Equal([3, 4, 1, 6, 5, 2], Handles(layout.SavedOrder));
     }
     [Fact]
+    public void ThumbnailsInTheSavedOrderAreLeftAlone() => Assert.Empty(Layout().Misplaced());
+
+    [Fact]
+    public void AThumbnailExplorerPutLastIsFound()
+    {
+        var group = Layout().Groups[0];
+        var windows = group.Windows.Select((h, i) => Window((int)h, Code, $"w{i}")).ToList();
+        var moved = group.Windows.Skip(1).Append(group.Windows[0]).ToList();
+        var name = $"Code - {windows.Count} running windows";
+        var buttons = Enumerable.Range(0, windows.Count + 1)
+            .Select(i => new TaskbarButton(name, 0, new Rectangle(0, 0, 50, 40), true, Hidden: i > 0))
+            .ToList();
+
+        var misplaced = Assert.Single(TaskbarLayout.Build(windows, buttons, null, _ => moved).Misplaced());
+
+        // The first stays, and the rest go after it again.
+        Assert.Equal(group.Windows.Skip(1), misplaced.Readd);
+    }
+
+    [Fact]
     public void ShownOrderReplacesTheSavedOne()
     {
         var layout = TaskbarLayout.Build([Code1, Pad1, Code2, Folder, Pad2, Code3], Buttons, null,
