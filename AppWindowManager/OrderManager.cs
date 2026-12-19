@@ -19,6 +19,8 @@ internal sealed class OrderManager : IDisposable
     /// windows at once show placeholder titles until their pages or folders load.
     /// </summary>
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(30);
+    /// <summary>Titles that changed are saved at most this often, as some change all the time.</summary>
+    private static readonly TimeSpan TitleSaveInterval = TimeSpan.FromSeconds(30);
 
     private readonly Store _store;
     private SavedState _state = new();
@@ -32,7 +34,8 @@ internal sealed class OrderManager : IDisposable
     private readonly HashSet<string> _provisional = [];
     /// <summary>
     /// Open windows whose title doesn't show their slot is really theirs, such as Word's start screen in one of Word's
-    /// slots. They move to a better slot when their title changes, and their slot keeps its own title meanwhile.
+    /// slots. They move to a better slot when their title changes, and their slot keeps its own title meanwhile. Once
+    /// settled, only windows with a title any empty window has are.
     /// </summary>
     private readonly HashSet<IntPtr> _unconfirmed = [];
 
@@ -52,6 +55,7 @@ internal sealed class OrderManager : IDisposable
     /// <summary>Set once the saved order has been applied, so the taskbar's own order is worth learning from.</summary>
     private bool _settled;
     private DateTime _lastApply = DateTime.MinValue;
+    private DateTime _lastTitleSave = DateTime.MinValue;
     private string? _lastProblem;
     private volatile TaskbarLayout _layout = TaskbarLayout.Empty;
     private bool _readingLayout;
@@ -145,6 +149,7 @@ internal sealed class OrderManager : IDisposable
         var known = order.Where(_map.ContainsKey).ToList();
         if (known.Count < 2)
             return;
+        KeepSlots(known);
         _state.Entries = Ordering.ReorderOpenEntries(_state.Entries, known, _map);
         Save();
         if (applied)
@@ -322,6 +327,7 @@ internal sealed class OrderManager : IDisposable
         Ordering.RefreshFingerprints(windows.Where(w => !_unconfirmed.Contains(w.Handle) &&
                 (!IsSettling(w.Handle) || _provisional.Contains(_map[w.Handle]))),
             _state.Entries, _map, now);
+        Ordering.Touch(windows.Where(w => _unconfirmed.Contains(w.Handle) && !IsSettling(w.Handle)), _state.Entries, _map, now);
         Save();
 
         if (moved)
@@ -334,11 +340,50 @@ internal sealed class OrderManager : IDisposable
     {
         foreach (var window in windows)
         {
-            if (Ordering.IsConfirmed(window, _state.Entries, _map, _provisional))
+            if (Ordering.IsConfirmed(window, _state.Entries, _map, _provisional, !IsSettling(window.Handle)))
                 _unconfirmed.Remove(window.Handle);
             else
                 _unconfirmed.Add(window.Handle);
         }
+    }
+
+    /// <summary>
+    /// The user put an app's windows in this order, so each keeps the slot it has, however recently it opened and
+    /// whatever its title: matched again, it could take another's slot and undo that.
+    /// </summary>
+    private void KeepSlots(IReadOnlyList<IntPtr> order)
+    {
+        var exes = _open.ToDictionary(w => w.Handle, w => w.ExePath);
+        var dragged = order.ToHashSet();
+        var before = Ordering.InSavedOrder(_open.Where(w => dragged.Contains(w.Handle)), _state.Entries, _map)
+            .Select(w => w.Handle)
+            .ToList();
+        var arranged = Ordering.Rearranged(before, order.Where(exes.ContainsKey).ToList(), h => exes[h]);
+        foreach (var handle in arranged)
+        {
+            _openedAt.Remove(handle);
+            _provisional.Remove(_map[handle]);
+            _unconfirmed.Remove(handle);
+        }
+        Ordering.RefreshFingerprints(_open.Where(w => arranged.Contains(w.Handle)), _state.Entries, _map, DateTime.UtcNow);
+    }
+
+    /// <summary>
+    /// Saves the open windows' titles when they've changed, such as a browser window's as its tabs change: after a
+    /// restart, the windows are recognised by the titles they had last, and no event comes before the PC goes off.
+    /// </summary>
+    private void SaveTitles()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastTitleSave < TitleSaveInterval)
+            return;
+        var titles = _state.Entries.ToDictionary(e => e.Id, e => e.Title);
+        var own = _open.Where(w => _map.ContainsKey(w.Handle) && !_unconfirmed.Contains(w.Handle) && !IsSettling(w.Handle)).ToList();
+        if (own.All(w => titles.GetValueOrDefault(_map[w.Handle]) == w.Title))
+            return;
+        _lastTitleSave = now;
+        Ordering.RefreshFingerprints(own, _state.Entries, _map, now);
+        Save();
     }
 
     private bool IsSettling(IntPtr handle) =>
@@ -356,6 +401,7 @@ internal sealed class OrderManager : IDisposable
             if (_map.TryGetValue(handle, out var id))
                 _provisional.Remove(id);
         }
+        UpdateConfirmed(_open.Where(w => settled.Contains(w.Handle) && _map.ContainsKey(w.Handle)));
         var done = settled.Where(h => !_unconfirmed.Contains(h)).ToHashSet();
         Ordering.RefreshFingerprints(_open.Where(w => done.Contains(w.Handle)), _state.Entries, _map, DateTime.UtcNow);
         Save();
@@ -414,6 +460,7 @@ internal sealed class OrderManager : IDisposable
         FinishSettling();
 
         var windows = ReadWindows().Where(w => _map.ContainsKey(w.Handle) && !w.Elsewhere).ToList();
+        SaveTitles();
         _busy = true;
         var changes = _layoutChanges;
         TaskbarLayout layout;

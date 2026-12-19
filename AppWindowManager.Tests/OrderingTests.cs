@@ -247,6 +247,7 @@ public class RematchTests
 public class LateMoveTests
 {
     private const string Word = @"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE";
+    private static readonly DateTime Now = new(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
     public void TheStartScreenIsntConfirmedInTheSlotItTook()
@@ -300,6 +301,61 @@ public class LateMoveTests
 
         Assert.False(Ordering.MoveToBetterSlot(TestWindows.Window(1, Word, "Budget.docx - Word"), entries, map));
         Assert.Equal("report", map[new IntPtr(1)]);
+    }
+
+    [Fact]
+    public void OnceSettledASlotIsItsWindowsWhateverPageItShows()
+    {
+        var entries = WordSlots();
+        var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "report" };
+        bool Settled(string title) =>
+            Ordering.IsConfirmed(TestWindows.Window(1, Word, title), entries, map, new HashSet<string>(), settled: true);
+
+        Assert.True(Settled("Letter.docx - Word"));
+        Assert.False(Settled("Word"));
+        Assert.False(Settled("Document1 - Word"));
+    }
+
+    [Fact]
+    public void WindowsThatFitEachOthersSlotsDontSwapWhenMatchedAgain()
+    {
+        var entries = new List<Entry> { Entry("a", Code, "Alpha - App"), Entry("b", Code, "Beta - App") };
+        entries[0].LastSeen = Now;
+        entries[1].LastSeen = Now.AddDays(-1);
+        var map = new Dictionary<IntPtr, string>();
+        var first = Window(1, Code, "One - App");
+        var second = Window(2, Code, "Two - App");
+
+        Ordering.Rematch([first, second], entries, map, [], Now);
+        var before = new Dictionary<IntPtr, string>(map);
+        // The other one came to the front, so it's listed first now.
+        var moved = Ordering.Rematch([second, first], entries, map, [], Now);
+
+        Assert.False(moved);
+        Assert.Equal(before, map);
+    }
+
+    [Fact]
+    public void OnlyTheAppWhoseWindowsWereDraggedIsRearranged()
+    {
+        string App(IntPtr h) => h < 10 ? "browser" : "editor";
+        IntPtr[] before = [1, 2, 3, 11, 12];
+
+        Assert.Equal([1, 2, 3], Ordering.Rearranged(before, [2, 1, 3, 11, 12], App).Order());
+        Assert.Empty(Ordering.Rearranged(before, [11, 12, 1, 2, 3], App));
+    }
+
+    [Fact]
+    public void ASlotInUseKeepsItsTitleButCountsAsOpen()
+    {
+        var entries = WordSlots();
+        entries[0].LastSeen = entries[1].LastSeen = Now.AddDays(-3);
+
+        Ordering.Touch([TestWindows.Window(1, Word, "Word")], entries, new Dictionary<IntPtr, string> { [1] = "report" }, Now);
+
+        Assert.Equal("Report.docx - Word", entries[0].Title);
+        Assert.Equal(Now, entries[0].LastSeen);
+        Assert.Equal(Now.AddDays(-3), entries[1].LastSeen);
     }
 
     private static List<Entry> WordSlots() =>

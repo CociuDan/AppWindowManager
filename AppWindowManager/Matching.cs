@@ -10,9 +10,12 @@ internal static class Matching
     /// app's free slot, unless <paramref name="allow"/> says it may not. Between slots that fit equally, as an app's
     /// maximised windows with new titles fit all its slots, the one whose window was open most recently wins: the
     /// windows an app restores after a restart are the ones open before it, not ones closed days ago.
+    /// Before that, a window keeps the slot it has in <paramref name="current"/>, so windows that fit each other's
+    /// slots as well as their own don't change places each time they're matched again.
     /// </summary>
     public static Dictionary<IntPtr, string> MatchWindowsToEntries(
-        IEnumerable<AppWindow> windows, IEnumerable<Entry> entries, Func<AppWindow, Entry, bool>? allow = null)
+        IEnumerable<AppWindow> windows, IEnumerable<Entry> entries, Func<AppWindow, Entry, bool>? allow = null,
+        IReadOnlyDictionary<IntPtr, string?>? current = null)
     {
         var candidates = entries.ToList();
         var lastSeen = candidates.ToDictionary(e => e.Id, e => e.LastSeen);
@@ -29,11 +32,16 @@ internal static class Matching
             }
         }
 
-        // Greedy one-to-one assignment: best-scoring pairs first, then the most recently open slots. A stable sort keeps
-        // the rest in the given order.
+        bool IsCurrent(IntPtr window, string entry) => current is not null && current.GetValueOrDefault(window) == entry;
+
+        // Greedy one-to-one assignment: best-scoring pairs first, then the slots windows have already, then the most
+        // recently open ones. A stable sort keeps the rest in the given order.
         var result = new Dictionary<IntPtr, string>();
         var usedEntries = new HashSet<string>();
-        foreach (var pair in pairs.OrderByDescending(p => p.Score).ThenByDescending(p => lastSeen[p.Entry]))
+        var best = pairs.OrderByDescending(p => p.Score)
+            .ThenByDescending(p => IsCurrent(p.Window, p.Entry))
+            .ThenByDescending(p => lastSeen[p.Entry]);
+        foreach (var pair in best)
         {
             if (result.ContainsKey(pair.Window) || usedEntries.Contains(pair.Entry))
                 continue;
@@ -57,15 +65,26 @@ internal static class Matching
         "Start Page", "Speed Dial", "New Window", "Untitled",
     };
 
+    // What Office calls a document not saved yet.
+    private static readonly System.Text.RegularExpressions.Regex NewDocument =
+        new(@"^(Document|Book|Presentation) ?\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     /// <summary>
     /// Whether the title says nothing about which of its app's windows it is: an empty browser window's ("New Tab -
-    /// Brave"), or just the app's name (<paramref name="appName"/>, its name for itself), as a window shows while it
-    /// loads. Every empty window has the same one.
+    /// Brave"), a new document's ("Document1 - Word"), or just the app's name (<paramref name="appName"/>, its name for
+    /// itself), as a window shows while it loads. Every empty window has the same one.
     /// </summary>
     public static bool IsPlaceholder(string title, string? appName = null)
     {
         var core = Core(title, AppNameOf(title) ?? appName).Trim();
-        return core.Length == 0 || EmptyPages.Contains(core);
+        return core.Length == 0 || EmptyPages.Contains(core) || NewDocument.IsMatch(core);
+    }
+
+    /// <summary>The last part of a title such as "Report.docx - Word": by Windows' convention, the app's name.</summary>
+    internal static string? AppNameOf(string title)
+    {
+        var parts = Markers.Replace(title, "").Split(Separators, StringSplitOptions.TrimEntries);
+        return parts.Length >= 2 && parts[^1].Length > 0 ? parts[^1] : null;
     }
 
     /// <summary>How well a window fits an entry; 0 when it can't be that entry (another app).</summary>
@@ -109,13 +128,6 @@ internal static class Matching
     private static readonly System.Text.RegularExpressions.Regex Markers = new(@"\[[^\]]*\]");
     private static readonly System.Text.RegularExpressions.Regex Extensions = new(@"(?<=\w)\.[A-Za-z][A-Za-z0-9]{0,4}\b");
     private static readonly string[] Separators = [" - ", " — ", " – "];
-
-    /// <summary>The last part of a title such as "Report.docx - Word": by Windows' convention, the app's name.</summary>
-    private static string? AppNameOf(string title)
-    {
-        var parts = Markers.Replace(title, "").Split(Separators, StringSplitOptions.TrimEntries);
-        return parts.Length >= 2 && parts[^1].Length > 0 ? parts[^1] : null;
-    }
 
     /// <summary>The title without markers and without the app's name, at the end or as the whole title.</summary>
     private static string Core(string title, string? appName)

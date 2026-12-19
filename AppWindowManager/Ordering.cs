@@ -39,6 +39,31 @@ internal static class Ordering
     }
 
     /// <summary>
+    /// Notes that the windows' slots are in use, keeping the titles they're matched by: so after a restart they come
+    /// before slots of windows closed long ago.
+    /// </summary>
+    public static void Touch(IEnumerable<AppWindow> windows, List<Entry> entries, IReadOnlyDictionary<IntPtr, string> map, DateTime now)
+    {
+        var used = windows.Select(w => map.GetValueOrDefault(w.Handle)).ToHashSet();
+        foreach (var entry in entries.Where(e => used.Contains(e.Id)))
+            entry.LastSeen = now;
+    }
+
+    /// <summary>
+    /// The windows of the apps whose windows are in another order among themselves in <paramref name="after"/> than in
+    /// <paramref name="before"/>: the ones somebody arranged, rather than just moved along with their app.
+    /// </summary>
+    public static HashSet<IntPtr> Rearranged(
+        IReadOnlyList<IntPtr> before, IReadOnlyList<IntPtr> after, Func<IntPtr, string> appOf)
+    {
+        var was = before.ToLookup(appOf, StringComparer.OrdinalIgnoreCase);
+        return after.GroupBy(appOf, StringComparer.OrdinalIgnoreCase)
+            .Where(g => !g.SequenceEqual(was[g.Key]))
+            .SelectMany(g => g)
+            .ToHashSet();
+    }
+
+    /// <summary>
     /// The open windows' entries take the given relative order; closed windows' entries keep their places.
     /// Every window in <paramref name="orderedWindows"/> must have an entry.
     /// </summary>
@@ -98,7 +123,7 @@ internal static class Ordering
             running is null || !running.Contains(window.ExePath)
             || !Matching.IsPlaceholder(window.Title, AppNames.Of(window.ExePath))
             && Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
-        foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free, Allow))
+        foreach (var (handle, id) in Matching.MatchWindowsToEntries(settling, free, Allow, before))
             map[handle] = id;
 
         foreach (var window in settling)
@@ -118,17 +143,26 @@ internal static class Ordering
 
     /// <summary>
     /// Whether the window's title shows that its slot is really its own, rather than just one of its app's: the same or
-    /// a similar title (<see cref="Matching.StrongTitle"/>). A slot made new for the window is its own.
+    /// a similar title (<see cref="Matching.StrongTitle"/>). A slot made new for the window is its own, and once the
+    /// window has <paramref name="settled"/>, so is the one it has with any title that says what it shows: a browser
+    /// window restored on another page than the remembered one is still that slot's, and has to be known by its own
+    /// title after the next restart.
     /// </summary>
     public static bool IsConfirmed(AppWindow window, IReadOnlyList<Entry> entries, IReadOnlyDictionary<IntPtr, string> map,
-        IReadOnlySet<string> provisional)
+        IReadOnlySet<string> provisional, bool settled = false)
     {
         if (!map.TryGetValue(window.Handle, out var id))
             return false;
         if (provisional.Contains(id))
             return true;
         var entry = entries.FirstOrDefault(e => e.Id == id);
-        return entry is not null && Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
+        if (entry is null)
+            return false;
+        // The app's name as its titles have it ("Word") can differ from its name for itself ("Microsoft Word").
+        if (settled && !Matching.IsPlaceholder(window.Title, AppNames.Of(window.ExePath))
+            && !Matching.IsPlaceholder(window.Title, Matching.AppNameOf(entry.Title)))
+            return true;
+        return Matching.TitleStrength(window.Title, entry) >= Matching.StrongTitle;
     }
 
     /// <summary>
