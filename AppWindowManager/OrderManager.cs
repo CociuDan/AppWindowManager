@@ -19,6 +19,11 @@ internal sealed class OrderManager : IDisposable
     /// windows at once show placeholder titles until their pages or folders load.
     /// </summary>
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// An app that started this short a time before this one may still be restoring its windows, as when both start
+    /// with Windows: they settle as if they opened now.
+    /// </summary>
+    private static readonly TimeSpan JustStarted = TimeSpan.FromMinutes(2);
     /// <summary>Titles that changed are saved at most this often, as some change all the time.</summary>
     private static readonly TimeSpan TitleSaveInterval = TimeSpan.FromSeconds(30);
 
@@ -78,17 +83,28 @@ internal sealed class OrderManager : IDisposable
         foreach (var (handle, id) in Matching.MatchWindowsToEntries(windows, _state.Entries))
             _map[handle] = id;
         var added = Ordering.EnsureEntries(windows, _state.Entries, _map, now);
+        foreach (var window in windows.Where(w => AppWindows.StartedWithin(w.Handle, JustStarted)))
+        {
+            _openedAt[window.Handle] = now;
+            if (added.Contains(window))
+                _provisional.Add(_map[window.Handle]);
+        }
         UpdateConfirmed(windows);
-        Ordering.RefreshFingerprints(windows.Where(w => !_unconfirmed.Contains(w.Handle)), _state.Entries, _map, now);
+        Ordering.RefreshFingerprints(windows.Where(w => !_unconfirmed.Contains(w.Handle) &&
+                (!IsSettling(w.Handle) || _provisional.Contains(_map[w.Handle]))),
+            _state.Entries, _map, now);
         var dropped = Ordering.DropStale(_state.Entries, _map.Values, now - ForgetAfter);
         Save();
 
-        Log.Info($"Started: {windows.Count} windows open, {windows.Count - added.Count} recognised, {added.Count} new; " +
+        Log.Info($"Started: {windows.Count} windows open, {windows.Count - added.Count} recognised, {added.Count} new, {_openedAt.Count} still settling; " +
                  $"{_state.Entries.Count} slots remembered{(dropped > 0 ? $", {dropped} old ones dropped" : "")}.");
 
         _events = new WindowEvents(OnWindowEvent);
         _learnTimer.Start();
         _ = ApplyAsync("start");
+        // Titles that loaded before the events were watched.
+        if (_openedAt.Count > 0)
+            ScheduleSync();
     }
 
     /// <summary>Moves the open windows' taskbar buttons into the saved order.</summary>
@@ -112,7 +128,8 @@ internal sealed class OrderManager : IDisposable
             var method = _state.Settings.ReorderMethod;
 
             var result = await Task.Run(() => Taskbar.Reorder(desired, method, () => ReadTaskbarOrder(desired)));
-            Log.Info($"Applied the order ({reason}, {desired.Count} windows): {result}.");
+            Log.Info($"Applied the order ({reason}, {desired.Count} windows): {result}. " +
+                     $"Asked for: {string.Join(" | ", ordered.Select(w => w.Title.Length > 40 ? w.Title[..40] + "…" : w.Title))}");
         }
         catch (Exception ex)
         {

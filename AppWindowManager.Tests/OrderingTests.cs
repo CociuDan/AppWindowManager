@@ -294,6 +294,16 @@ public class LateMoveTests
     }
 
     [Fact]
+    public void ANewTabDoesntSendAWindowToAClosedEmptyWindowsSlot()
+    {
+        List<Entry> entries = [TestWindows.Entry("page", Word, "Instagram - Brave"), TestWindows.Entry("empty", Word, "New Tab - Brave")];
+        var map = new Dictionary<IntPtr, string> { [new IntPtr(1)] = "page" };
+
+        Assert.False(Ordering.MoveToBetterSlot(TestWindows.Window(1, Word, "New Tab - Brave"), entries, map));
+        Assert.Equal("page", map[new IntPtr(1)]);
+    }
+
+    [Fact]
     public void ItNeverTakesASlotAnotherWindowHolds()
     {
         var entries = WordSlots();

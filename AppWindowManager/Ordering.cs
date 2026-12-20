@@ -169,10 +169,13 @@ internal static class Ordering
     /// For a window whose slot isn't confirmed by its title (such as Word's start screen, which took one of Word's
     /// slots before a document was opened in it): when its title now fits a free slot of its app clearly, and better
     /// than its own, it takes that slot instead. Its old slot stays free, with the title it had. Returns whether it moved.
+    /// A title any empty window has fits no slot: opening a new tab doesn't send a browser window to where an empty
+    /// window was closed.
     /// </summary>
     public static bool MoveToBetterSlot(AppWindow window, IReadOnlyList<Entry> entries, Dictionary<IntPtr, string> map)
     {
-        if (!map.TryGetValue(window.Handle, out var currentId))
+        if (!map.TryGetValue(window.Handle, out var currentId)
+            || Matching.IsPlaceholder(window.Title, AppNames.Of(window.ExePath)))
             return false;
         var current = entries.FirstOrDefault(e => e.Id == currentId);
         var own = current is null ? 0 : Matching.TitleStrength(window.Title, current);

@@ -77,6 +77,21 @@ internal static class AppWindows
             rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, minimized, elsewhere);
     }
 
+    /// <summary>Whether the window's app started at most that long ago; false when Windows won't say.</summary>
+    public static bool StartedWithin(IntPtr hwnd, TimeSpan time)
+    {
+        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+            return DateTime.Now - process.StartTime <= time;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false; // it's gone, or runs as administrator
+        }
+    }
+
     /// <summary>
     /// The taskbar's own rule: a visible top-level window gets a button if it asks for one (WS_EX_APPWINDOW), or if it
     /// has no owner and isn't a tool window. Whether it's cloaked is up to the caller.
