@@ -173,14 +173,16 @@ internal sealed class TaskbarDrag : IDisposable
         var any = _hovered?.Windows.FirstOrDefault() ?? layout.SavedOrder.FirstOrDefault();
         if (any == IntPtr.Zero)
             return null;
-        if (explorer.Preview(any, PreviewWait) is not { Count: >= 2 } shown)
+        if (explorer.Preview(any, PreviewWait) is not { Windows.Count: >= 2 } preview)
             return null;
+        var shown = preview.Windows;
 
         // The button only names the preview, for the picture of it shown should the DLL fail to move a thumbnail.
         var button = layout.Groups.FirstOrDefault(g => g.Windows.Intersect(shown).Any())?.Button
             ?? _hovered?.Button
             ?? new TaskbarButton(string.Empty, 0, Rectangle.Empty, bounds.Width >= bounds.Height);
-        return new ThumbnailStrip(new ButtonGroup(button, shown), bounds);
+        var places = preview.Places?.Select(p => p with { X = p.X + bounds.X, Y = p.Y + bounds.Y }).ToList();
+        return new ThumbnailStrip(new ButtonGroup(button, shown), bounds, places);
     }
 
     private IntPtr OnMouse(int code, IntPtr wParam, IntPtr lParam)

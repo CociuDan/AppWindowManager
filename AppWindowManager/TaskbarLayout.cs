@@ -20,9 +20,11 @@ internal sealed record ButtonGroup(TaskbarButton Button, IReadOnlyList<IntPtr> W
 
 /// <summary>
 /// The preview of a combined button's windows, which opens over it: its thumbnails side by side (or, with too many
-/// windows to fit, a list of their titles, one under the other), each taking an equal share of it.
+/// windows to fit, a list of their titles, one under the other), each taking an equal share of it, or the one
+/// <paramref name="Places"/> says: a narrow window's thumbnail is narrower.
 /// </summary>
-internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds)
+/// <param name="Places">Where each of the group's windows' thumbnails is on the screen, when Explorer said.</param>
+internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds, IReadOnlyList<Rectangle>? Places = null)
 {
     private bool Horizontal => Bounds.Width >= Bounds.Height;
     private int Start => Horizontal ? Bounds.Left : Bounds.Top;
@@ -37,6 +39,33 @@ internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds)
     /// <summary>Which thumbnail's place the point is over, or null when it's off the strip.</summary>
     public int? SlotAt(Point point) =>
         Inflated().Contains(point) ? Math.Clamp((int)((Along(point) - Start) / Slot), 0, Group.Windows.Count - 1) : null;
+
+    /// <summary>
+    /// Which place among the others the dragged window's thumbnail goes to with the pointer at the point, or null when
+    /// it's off the strip: the one that puts its middle nearest the pointer. That goes by the others' sizes, not by
+    /// where the thumbnails are now, so it doesn't go back and forth as they make way.
+    /// </summary>
+    /// <param name="others">The group's other windows, in order.</param>
+    public int? PlaceFor(IntPtr dragged, IReadOnlyList<IntPtr> others, Point point)
+    {
+        if (SlotAt(point) is not { } slot || Places is null)
+            return SlotAt(point);
+        var gap = (Horizontal ? Places[^1].Right - Places[0].Left : Places[^1].Bottom - Places[0].Top) - Places.Sum(LengthOf);
+        var step = Places.Count > 1 ? gap / (double)(Places.Count - 1) : 0;
+        var middle = (Horizontal ? Places[0].Left : Places[0].Top) + LengthOf(PlaceOf(dragged)) / 2.0;
+        var best = 0;
+        var nearest = Math.Abs(Along(point) - middle);
+        for (var i = 0; i < others.Count; i++)
+        {
+            middle += LengthOf(PlaceOf(others[i])) + step;
+            var distance = Math.Abs(Along(point) - middle);
+            if (distance >= nearest)
+                continue;
+            nearest = distance;
+            best = i + 1;
+        }
+        return best;
+    }
 
     /// <summary>The place of the thumbnail at the index.</summary>
     public Rectangle SlotBounds(int index)
@@ -53,11 +82,23 @@ internal sealed record ThumbnailStrip(ButtonGroup Group, Rectangle Bounds)
     {
         if (!Bounds.Contains(point))
             return IntPtr.Zero;
+        if (Places is not null)
+        {
+            // Between two thumbnails, the nearer one's.
+            var along = Along(point);
+            return Group.Windows.MinBy(w => PlaceOf(w) is var p && Horizontal
+                ? Math.Max(p.Left - along, along - p.Right)
+                : Math.Max(p.Top - along, along - p.Bottom));
+        }
         var index = Math.Clamp((int)((Along(point) - Start) / Slot), 0, Group.Windows.Count - 1);
         return Group.Windows[index];
     }
 
     private int Along(Point point) => Horizontal ? point.X : point.Y;
+
+    private int LengthOf(Rectangle place) => Horizontal ? place.Width : place.Height;
+
+    private Rectangle PlaceOf(IntPtr window) => Places![Group.Windows.ToList().IndexOf(window)];
 
     /// <summary>The strip with a little room around it, so letting go just past its edge still counts.</summary>
     private Rectangle Inflated()
@@ -496,9 +537,9 @@ internal sealed class ThumbnailDrag(ThumbnailStrip strip, IntPtr dragged)
     /// <summary>The pointer moved: over another thumbnail's place, the dragged one goes there. Whether anything moved.</summary>
     public bool MoveTo(Point point)
     {
-        if (Strip.SlotAt(point) is not { } slot)
-            return false;
         var order = _live.Where(h => h != Dragged).ToList();
+        if (Strip.PlaceFor(Dragged, order, point) is not { } slot)
+            return false;
         order.Insert(Math.Clamp(slot, 0, order.Count), Dragged);
         if (order.SequenceEqual(_live))
             return false;

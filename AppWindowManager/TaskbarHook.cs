@@ -3,6 +3,12 @@ using System.Runtime.InteropServices;
 namespace AppWindowManager;
 
 /// <summary>
+/// The open thumbnail preview, as Explorer has it: its windows in order, and each one's thumbnail's place, measured from
+/// the preview's corner, or null when that couldn't be read.
+/// </summary>
+internal sealed record ShownPreview(IReadOnlyList<IntPtr> Windows, IReadOnlyList<Rectangle>? Places);
+
+/// <summary>
 /// AppWindowManager.Taskbar.dll, the C++ part that runs inside Explorer: it's loaded there by hooking the taskbar's
 /// thread (WH_GETMESSAGE), and asked things by posting messages to the task list window, which it answers with
 /// WM_COPYDATA to this class's own window. Keep in step with Protocol.h.
@@ -129,10 +135,29 @@ internal sealed class TaskbarHook : IDisposable
     /// when another question is waiting for its answer, as it's asked from the mouse hook, which mustn't keep the mouse
     /// waiting.
     /// </summary>
-    public IReadOnlyList<IntPtr>? Preview(IntPtr anyWindow, TimeSpan timeout)
+    public ShownPreview? Preview(IntPtr anyWindow, TimeSpan timeout)
     {
         var text = Ask(PreviewMessage, ReplyPreview, anyWindow, timeout, wait: false);
-        return text is not null ? ParseOrder(text, "preview=") : null;
+        return text is not null && ParseOrder(text, "preview=") is { } windows ? new ShownPreview(windows, ParsePlaces(text, windows.Count)) : null;
+    }
+
+    /// <summary>
+    /// The rectangles in an answer's "places=" line, or null when there's none, or not <paramref name="count"/> of them.
+    /// </summary>
+    public static IReadOnlyList<Rectangle>? ParsePlaces(string text, int count)
+    {
+        const string key = "places=";
+        if (text.Split('\n').FirstOrDefault(l => l.StartsWith(key, StringComparison.Ordinal)) is not { } line)
+            return null;
+        var places = new List<Rectangle>();
+        foreach (var place in line[key.Length..].Split(';'))
+        {
+            var edges = place.Split(',').Select(e => int.TryParse(e, out var edge) ? edge : -1).ToList();
+            if (edges.Count != 4 || edges.Contains(-1))
+                return null;
+            places.Add(Rectangle.FromLTRB(edges[0], edges[1], edges[2], edges[3]));
+        }
+        return places.Count == count ? places : null;
     }
 
     /// <summary>The order in a "key=value" answer's "order=" line, or null when there's none.</summary>

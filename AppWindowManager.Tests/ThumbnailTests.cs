@@ -32,6 +32,46 @@ public class ThumbnailTests
         Assert.Equal([3, 1, 2], Handles(layout.Groups[1].Windows));
         Assert.Equal([3, 4, 1, 6, 5, 2], Handles(layout.SavedOrder));
     }
+    [Theory]
+    [InlineData(100, 1)]
+    [InlineData(230, 2)]  // an equal share of the preview would still be the first's
+    [InlineData(315, 2)]  // in the gap, nearer the second
+    [InlineData(330, 3)]  // and here still the second's
+    [InlineData(500, 3)]
+    public void APressIsOnTheThumbnailThereWhateverTheirSizes(int x, int window) =>
+        Assert.Equal(new IntPtr(window), Uneven().WindowAt(new Point(x, 1300)));
+
+    [Fact]
+    public void ThumbnailsOfDifferentSizesMakeWayOnce()
+    {
+        var drag = new ThumbnailDrag(Uneven(), new IntPtr(2)); // the narrow one
+
+        Assert.False(drag.MoveTo(new Point(267, 1300)));
+        Assert.True(drag.MoveTo(new Point(470, 1300)));
+        Assert.Equal([1, 3, 2], Handles(drag.Live));
+        Assert.False(drag.MoveTo(new Point(471, 1300))); // it stays there while the pointer does
+        Assert.True(drag.MoveTo(new Point(20, 1300)));
+        Assert.Equal([2, 1, 3], Handles(drag.Live));
+    }
+
+    [Theory]
+    [InlineData("preview=1,2\nplaces=8,8,208,141;225,8,309,141", 2, true)]
+    [InlineData("preview=1,2,3\nplaces=8,8,208,141;225,8,309,141", 3, false)]
+    [InlineData("preview=1,2\nplaces=8,8,208;225,8,309,141", 2, false)]
+    [InlineData("preview=1,2", 2, false)]
+    public void ReadsThePlacesExplorerGives(string answer, int count, bool read)
+    {
+        var places = TaskbarHook.ParsePlaces(answer, count);
+
+        Assert.Equal(read ? [Rectangle.FromLTRB(8, 8, 208, 141), Rectangle.FromLTRB(225, 8, 309, 141)] : null, places);
+    }
+
+    // As Windows 10 showed a wide, a narrow and another wide window.
+    private static ThumbnailStrip Uneven() => new(
+        new ButtonGroup(new TaskbarButton("App", 0, new Rectangle(200, 1400, 49, 40), true), [new IntPtr(1), new IntPtr(2), new IntPtr(3)]),
+        new Rectangle(0, 1251, 529, 149),
+        [Rectangle.FromLTRB(8, 1259, 208, 1392), Rectangle.FromLTRB(225, 1259, 309, 1392), Rectangle.FromLTRB(326, 1259, 521, 1392)]);
+
     [Fact]
     public void ThumbnailsInTheSavedOrderAreLeftAlone() => Assert.Empty(Layout().Misplaced());
 

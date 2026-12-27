@@ -34,7 +34,8 @@
 // "Preview": the windows the open thumbnail preview shows, in its order, whichever button it's of.
 //   wParam: the app's window, for the answer.  lParam: any window with a taskbar button, to learn where task items
 //   keep their windows.
-// Answered "preview=" and the windows' handles in hex, separated by commas; "preview=closed" when none is open,
+// Answered "preview=" and the windows' handles in hex, separated by commas, then, when it could be read, a line "places="
+// with each one's left, top, right and bottom in TaskListOverlayWnd, separated by semicolons; "preview=closed" when none is open,
 // "preview=unknown" when its thumbnails couldn't be told; or "error=" and why.
 #define AWM_MESSAGE_PREVIEW L"AppWindowManager.Taskbar.Preview"
 #define AWM_REPLY_PREVIEW 0x41574D04

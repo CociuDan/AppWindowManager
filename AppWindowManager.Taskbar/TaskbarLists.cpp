@@ -448,69 +448,165 @@ namespace
     int IntAt(const void* entry, size_t offset) { return *reinterpret_cast<const int*>(At(entry, offset)); }
     RECT RectAt(const void* entry, size_t offset) { return *reinterpret_cast<const RECT*>(At(entry, offset)); }
 
-    // A thumbnail's fields that belong to its place in the preview rather than to its window: the rectangles it's
-    // drawn in, all the same size and stepping along the preview (across when it's wider than tall, else down) from
-    // one thumbnail to the next, and its index (0, 1, 2...).
-    std::vector<Field> SlotFields(const Memory::Dpa& thumbnails, bool across)
+    // The fields that say where a thumbnail is in the preview: its index (0, 1, 2...) and the rectangles it's drawn in,
+    // the whole thumbnail with its title and, inside it, the window's live image.
+    struct Layout
     {
         std::vector<Field> fields;
-        if (thumbnails.count < 2) return fields;
-        for (int i = 0; i < thumbnails.count; i++)
-            if (!Memory::Readable(thumbnails.items[i], ThumbnailItemSpan)) return fields;
+        size_t whole = Direct;
+        size_t image = Direct;
 
+        bool Found() const { return whole != Direct && image != Direct; }
+    };
+
+    // Whether the field is a rectangle in every thumbnail, stepping along the preview from one thumbnail to the next:
+    // across when it's wider than tall, else down. They needn't be the same size: a window's thumbnail is as wide as
+    // the window's shape makes it, so a narrow window's is narrower, and a low window's image is lower.
+    bool IsPlace(const Memory::Dpa& thumbnails, size_t offset, bool across)
+    {
+        for (int i = 0; i < thumbnails.count; i++)
+        {
+            RECT r = RectAt(thumbnails.items[i], offset);
+            if (r.left < 0 || r.top < 0 || r.right <= r.left || r.bottom <= r.top || r.right >= 0x8000 || r.bottom >= 0x8000) return false;
+            if (i == 0) continue;
+            RECT p = RectAt(thumbnails.items[i - 1], offset);
+            if (across ? r.left < p.right : r.top < p.bottom) return false;
+        }
+        return true;
+    }
+
+    // Whether the rectangle has the same place across the preview in every thumbnail, and is big enough to be one.
+    bool IsWhole(const Memory::Dpa& thumbnails, size_t offset, bool across)
+    {
+        RECT first = RectAt(thumbnails.items[0], offset);
+        for (int i = 0; i < thumbnails.count; i++)
+        {
+            RECT r = RectAt(thumbnails.items[i], offset);
+            if (r.right - r.left < 16 || r.bottom - r.top < 16) return false;
+            if (across ? r.top != first.top || r.bottom != first.bottom : r.left != first.left || r.right != first.right) return false;
+        }
+        return true;
+    }
+
+    // Whether the one rectangle is inside the other in every thumbnail.
+    bool IsInside(const Memory::Dpa& thumbnails, size_t inner, size_t outer)
+    {
+        for (int i = 0; i < thumbnails.count; i++)
+        {
+            RECT in = RectAt(thumbnails.items[i], inner), out = RectAt(thumbnails.items[i], outer);
+            if (in.left < out.left || in.top < out.top || in.right > out.right || in.bottom > out.bottom) return false;
+        }
+        return true;
+    }
+
+    long long Area(const Memory::Dpa& thumbnails, size_t offset)
+    {
+        long long area = 0;
+        for (int i = 0; i < thumbnails.count; i++)
+        {
+            RECT r = RectAt(thumbnails.items[i], offset);
+            area += static_cast<long long>(r.right - r.left) * (r.bottom - r.top);
+        }
+        return area;
+    }
+
+    Layout FindLayout(const Memory::Dpa& thumbnails, bool across)
+    {
+        Layout layout;
+        if (thumbnails.count < 2) return layout;
+        for (int i = 0; i < thumbnails.count; i++)
+            if (!Memory::Readable(thumbnails.items[i], ThumbnailItemSpan)) return layout;
+
+        std::vector<size_t> rects;
         for (size_t o = 0; o + sizeof(int) <= ThumbnailItemSpan; o += sizeof(int))
         {
             bool index = true;
             for (int i = 0; i < thumbnails.count && index; i++) index = IntAt(thumbnails.items[i], o) == i;
             if (index)
+                layout.fields.push_back({ o, sizeof(int) });
+            else if (o + sizeof(RECT) <= ThumbnailItemSpan && IsPlace(thumbnails, o, across))
             {
-                fields.push_back({ o, sizeof(int) });
-                continue;
-            }
-
-            if (o + sizeof(RECT) > ThumbnailItemSpan) continue;
-            bool rect = true;
-            for (int i = 0; i < thumbnails.count && rect; i++)
-            {
-                RECT r = RectAt(thumbnails.items[i], o);
-                rect = r.left >= 0 && r.top >= 0 && r.right - r.left >= 16 && r.bottom - r.top >= 16 && r.right < 0x8000 && r.bottom < 0x8000;
-                if (rect && i > 0)
-                {
-                    RECT p = RectAt(thumbnails.items[i - 1], o);
-                    bool sameSize = r.right - r.left == p.right - p.left && r.bottom - r.top == p.bottom - p.top;
-                    bool along = across ? r.left >= p.right && r.top == p.top : r.top >= p.bottom && r.left == p.left;
-                    rect = sameSize && along;
-                }
-            }
-            if (rect)
-            {
-                fields.push_back({ o, sizeof(RECT) });
+                rects.push_back(o);
                 o += sizeof(RECT) - sizeof(int);
             }
         }
-        return fields;
+
+        for (size_t o : rects)
+            if (IsWhole(thumbnails, o, across) && (layout.whole == Direct || Area(thumbnails, o) > Area(thumbnails, layout.whole))) layout.whole = o;
+        if (layout.whole == Direct) return layout;
+        for (size_t o : rects)
+        {
+            if (!IsInside(thumbnails, o, layout.whole)) continue;
+            layout.fields.push_back({ o, sizeof(RECT) });
+            if (o != layout.whole && (layout.image == Direct || Area(thumbnails, o) < Area(thumbnails, layout.image))) layout.image = o;
+        }
+        return layout;
     }
 
-    // Where a thumbnail keeps its DWM thumbnail handle: the field every thumbnail has a live one in.
+    // Whether the preview's thumbnails go across, rather than down: the way the window holding them is longer.
+    bool GoesAcross(HWND overlay)
+    {
+        RECT bounds{};
+        return !overlay || !GetWindowRect(overlay, &bounds) || bounds.right - bounds.left >= bounds.bottom - bounds.top;
+    }
+    // Where a thumbnail keeps its DWM thumbnail handle: the field every thumbnail has a live one of its own in. Handles
+    // are small numbers, so another field can hold one by chance, as one that's 255 in every thumbnail did; but then
+    // they all hold the same.
     size_t DwmThumbnailOffset(const Memory::Dpa& thumbnails)
     {
         for (size_t o = 0; o < ThumbnailItemSpan; o += sizeof(uintptr_t))
         {
             bool all = true;
+            std::vector<uintptr_t> seen;
             for (int i = 0; i < thumbnails.count && all; i++)
             {
                 uintptr_t value = 0;
                 SIZE size{};
-                all = Memory::ReadPointer(thumbnails.items[i], o, value) && value != 0
+                all = Memory::ReadPointer(thumbnails.items[i], o, value) && value != 0 && IndexOf(seen, value) < 0
                     && SUCCEEDED(DwmQueryThumbnailSourceSize(reinterpret_cast<HTHUMBNAIL>(value), &size));
+                seen.push_back(value);
             }
             if (all) return o;
         }
         return Direct;
     }
 
+    // What each thumbnail holds, for the log when its fields aren't recognised: its numbers, and which of its fields
+    // are DWM thumbnail handles.
+    std::wstring ThumbnailsText(const Memory::Dpa& thumbnails)
+    {
+        std::wstring text;
+        wchar_t one[48];
+        for (int i = 0; i < thumbnails.count; i++)
+        {
+            swprintf_s(one, L"thumbnail%d=", i);
+            text += one;
+            if (!Memory::Readable(thumbnails.items[i], ThumbnailItemSpan))
+            {
+                text += L"unreadable\n";
+                continue;
+            }
+            for (size_t o = 0; o < ThumbnailItemSpan; o += sizeof(uintptr_t))
+            {
+                uintptr_t value = 0;
+                SIZE size{};
+                int low = IntAt(thumbnails.items[i], o), high = IntAt(thumbnails.items[i], o + sizeof(int));
+                if (Memory::ReadPointer(thumbnails.items[i], o, value) && value != 0
+                    && SUCCEEDED(DwmQueryThumbnailSourceSize(reinterpret_cast<HTHUMBNAIL>(value), &size)))
+                    swprintf_s(one, L" +%zX:dwm(%ldx%ld)", o, size.cx, size.cy);
+                else if (low >= -0x8000 && low < 0x8000 && high >= -0x8000 && high < 0x8000)
+                    swprintf_s(one, L" +%zX:%d,%d", o, low, high);
+                else
+                    swprintf_s(one, L" +%zX:other", o);
+                text += one;
+            }
+            text += L"\n";
+        }
+        return text;
+    }
+
     // The thumbnails sliding to their places: each is drawn `from` away from its place, less and less until it's there.
-    // Its place is what its slot fields hold (`places`, one per slot); while it slides they're moved along with it.
+    // Its place is what its fields hold once it's there (`places`); while it slides they're moved along with it.
     struct Slide
     {
         bool active = false;
@@ -519,9 +615,9 @@ namespace
         size_t listOffset = 0;
         std::vector<void*> items;               // the thumbnails, in their new order
         std::vector<Field> fields;
-        std::vector<std::vector<BYTE>> places;  // each slot's fields, as they are once it's there
+        std::vector<std::vector<BYTE>> places;  // each thumbnail's fields, as they are once it's there
         std::vector<POINT> from;
-        size_t image = 0;                       // the slot field the window's live image is drawn in
+        size_t image = 0;                       // the field with the rectangle the window's live image is drawn in
         size_t dwm = 0;                         // the thumbnail's DWM thumbnail handle
         POINT shift{};                          // from the thumbnails' window to the preview's, which DWM goes by
         ULONGLONG start = 0;
@@ -617,23 +713,7 @@ namespace
         if (progress >= 1) StopSlide();
     }
 
-    // Where the window's live image is drawn in the slot: its corner, along with which the thumbnail is moved.
-    POINT SlotCorner(const std::vector<BYTE>& place, const std::vector<Field>& fields, size_t image)
-    {
-        size_t read = 0;
-        for (const Field& field : fields)
-        {
-            if (field.offset == image)
-            {
-                RECT r = *reinterpret_cast<const RECT*>(place.data() + read);
-                return { r.left, r.top };
-            }
-            read += field.size;
-        }
-        return {};
-    }
-
-    // Moves the open preview's thumbnails into the order, keeping each place's rectangles and index with the place, and
+    // Moves the open preview's thumbnails into the order, each keeping its own size with the same gaps between them, and
     // slides them there from where they're drawn now. Returns what it did, for the reply.
     std::wstring ReorderThumbnails(HWND preview, const std::vector<uintptr_t>& taskItems, const std::vector<uintptr_t>& order)
     {
@@ -645,7 +725,7 @@ namespace
         if (!thumbnails.found) return L"thumbnails=other group";
         const int count = thumbnails.dpa.count;
 
-        // Where each is drawn now, should they be sliding: then their slot fields are first put back as they are once there.
+        // Where each is drawn now, should they be sliding: then their fields are first put back as they are once there.
         std::vector<POINT> drawnAway(count);
         if (g_slide.active && g_slide.preview == preview && SlideStillThere())
         {
@@ -657,60 +737,66 @@ namespace
         else drawnAway.assign(count, POINT{});
         StopSlide();
 
-        // Which way the thumbnails go: the way the window holding them (TaskListOverlayWnd) is longer. The rectangles
-        // are measured from that window; DWM measures from the preview's, so where it is in the preview is kept too.
-        bool across = true;
+        // The rectangles are measured from the window holding the thumbnails (TaskListOverlayWnd); DWM measures from the
+        // preview's, so where it is in the preview is kept too.
+        HWND overlay = OverlayOf(preview);
+        bool across = GoesAcross(overlay);
         POINT shift{};
-        if (HWND overlay = OverlayOf(preview))
+        if (overlay)
         {
             RECT bounds{};
             GetWindowRect(overlay, &bounds);
-            across = bounds.right - bounds.left >= bounds.bottom - bounds.top;
             shift = { bounds.left, bounds.top };
             ScreenToClient(preview, &shift);
         }
 
-        std::vector<Field> fields = SlotFields(thumbnails.dpa, across);
+        Layout layout = FindLayout(thumbnails.dpa, across);
+        if (!layout.Found()) return L"thumbnails=layout not recognised (places)\n" + ThumbnailsText(thumbnails.dpa);
         size_t dwm = DwmThumbnailOffset(thumbnails.dpa);
-        const Field* image = nullptr; // the smallest rectangle: the image, inside the thumbnail with its title
-        for (const Field& field : fields)
-        {
-            if (field.size != sizeof(RECT)) continue;
-            RECT r = RectAt(thumbnails.dpa.items[0], field.offset);
-            RECT best = image ? RectAt(thumbnails.dpa.items[0], image->offset) : RECT{};
-            if (!image || (r.right - r.left) * (r.bottom - r.top) < (best.right - best.left) * (best.bottom - best.top)) image = &field;
-        }
-        if (!image || dwm == Direct) return L"thumbnails=layout not recognised";
+        if (dwm == Direct) return L"thumbnails=layout not recognised (images)\n" + ThumbnailsText(thumbnails.dpa);
 
-        // What each place holds, before the thumbnails change places.
-        std::vector<std::vector<BYTE>> places(count);
-        for (int i = 0; i < count; i++)
-            for (const Field& field : fields)
-                places[i].insert(places[i].end(), At(thumbnails.dpa.items[i], field.offset), At(thumbnails.dpa.items[i], field.offset) + field.size);
-
+        // Where the thumbnails are, and the gaps between them, before they change places.
         std::vector<void*> before(thumbnails.dpa.items, thumbnails.dpa.items + count);
+        std::vector<RECT> old(count);
+        for (int i = 0; i < count; i++) old[i] = RectAt(before[i], layout.whole);
         Reorder(thumbnails, order);
 
         g_slide.preview = preview;
         g_slide.previewObject = previewObject;
         g_slide.listOffset = thumbnails.offset;
         g_slide.items.assign(thumbnails.dpa.items, thumbnails.dpa.items + count);
-        g_slide.fields = fields;
-        g_slide.places = places;
-        g_slide.image = image->offset;
+        g_slide.fields = layout.fields;
+        g_slide.places.assign(count, {});
+        g_slide.image = layout.image;
         g_slide.dwm = dwm;
         g_slide.shift = shift;
         g_slide.from.assign(count, POINT{});
         bool moving = false;
+        LONG at = across ? old[0].left : old[0].top;
         for (int i = 0; i < count; i++)
         {
             int was = 0;
             while (before[was] != g_slide.items[i]) was++;
-            POINT old = SlotCorner(places[was], fields, image->offset), now = SlotCorner(places[i], fields, image->offset);
-            g_slide.from[i] = { old.x + drawnAway[was].x - now.x, old.y + drawnAway[was].y - now.y };
-            moving = moving || g_slide.from[i].x != 0 || g_slide.from[i].y != 0;
-        }
+            LONG dx = across ? at - old[was].left : 0, dy = across ? 0 : at - old[was].top;
 
+            // Its fields once it's there: its rectangles moved along, and its new index.
+            for (const Field& field : layout.fields)
+            {
+                RECT r{};
+                if (field.size == sizeof(RECT))
+                {
+                    r = RectAt(g_slide.items[i], field.offset);
+                    OffsetRect(&r, dx, dy);
+                }
+                const BYTE* value = field.size == sizeof(RECT) ? reinterpret_cast<const BYTE*>(&r) : reinterpret_cast<const BYTE*>(&i);
+                g_slide.places[i].insert(g_slide.places[i].end(), value, value + field.size);
+            }
+            g_slide.from[i] = { drawnAway[was].x - dx, drawnAway[was].y - dy };
+            moving = moving || g_slide.from[i].x != 0 || g_slide.from[i].y != 0;
+
+            at += across ? old[was].right - old[was].left : old[was].bottom - old[was].top;
+            if (i + 1 < count) at += across ? old[i + 1].left - old[i].right : old[i + 1].top - old[i].bottom;
+        }
         g_slide.active = true;
         DrawSlide(1);
         if (moving)
@@ -725,7 +811,7 @@ namespace
         }
 
         wchar_t text[128];
-        swprintf_s(text, L"thumbnails=moved fields=%zu image=+0x%zX dwm=+0x%zX", fields.size(), image->offset, dwm);
+        swprintf_s(text, L"thumbnails=moved fields=%zu image=+0x%zX dwm=+0x%zX", layout.fields.size(), layout.image, dwm);
         return text;
     }
 }
@@ -817,6 +903,17 @@ namespace TaskbarLists
                 {
                     swprintf_s(one, L"%s%llX", i ? L"," : L"", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(windows[i])));
                     text += one;
+                }
+                // Where each is, as they aren't all the same size.
+                Layout layout = FindLayout(dpa, GoesAcross(OverlayOf(preview)));
+                if (!layout.Found()) return text;
+                text += L"\nplaces=";
+                wchar_t place[64];
+                for (int i = 0; i < dpa.count; i++)
+                {
+                    RECT r = RectAt(dpa.items[i], layout.whole);
+                    swprintf_s(place, L"%s%ld,%ld,%ld,%ld", i ? L";" : L"", r.left, r.top, r.right, r.bottom);
+                    text += place;
                 }
                 return text;
             }
